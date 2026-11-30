@@ -9,6 +9,8 @@ namespace DesktopRightAlign.Native
 {
     public class DesktopIconManager
     {
+        private static readonly object _shellSyncLock = new object();
+
         private class DesktopItemEntry
         {
             public IntPtr Pidl;
@@ -100,6 +102,18 @@ namespace DesktopRightAlign.Native
                 }
 
                 session.ShellView.GetWindow(out session.DefViewHwnd);
+                if (session.DefViewHwnd == IntPtr.Zero)
+                {
+                    IntPtr browserHwnd;
+                    if (session.ShellBrowser.GetWindow(out browserHwnd) == 0 && browserHwnd != IntPtr.Zero)
+                    {
+                        session.DefViewHwnd = Win32Interop.FindWindowEx(browserHwnd, IntPtr.Zero, "SHELLDLL_DefView", null);
+                    }
+                    if (session.DefViewHwnd == IntPtr.Zero && desktopHwnd != 0)
+                    {
+                        session.DefViewHwnd = Win32Interop.FindWindowEx(new IntPtr(desktopHwnd), IntPtr.Zero, "SHELLDLL_DefView", null);
+                    }
+                }
                 if (session.DefViewHwnd != IntPtr.Zero)
                 {
                     session.ListViewHwnd = Win32Interop.FindWindowEx(session.DefViewHwnd, IntPtr.Zero, "SysListView32", null);
@@ -133,9 +147,12 @@ namespace DesktopRightAlign.Native
 
         public DesktopEnvironmentInfo GetEnvironmentInfo()
         {
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                return ReadEnvironmentInfo(session);
+                using (DesktopComSession session = OpenSession())
+                {
+                    return ReadEnvironmentInfo(session);
+                }
             }
         }
 
@@ -203,127 +220,151 @@ namespace DesktopRightAlign.Native
 
         public List<DesktopIconInfo> GetDesktopIconsWithPreview(AppSettings settings, out DesktopEnvironmentInfo envInfo)
         {
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                envInfo = ReadEnvironmentInfo(session);
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
+                using (DesktopComSession session = OpenSession())
                 {
-                    SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
-                    ComputeRightAlignedTargets(entries, envInfo, settings);
-
-                    List<DesktopIconInfo> result = new List<DesktopIconInfo>(entries.Count);
-                    for (int i = 0; i < entries.Count; i++)
+                    envInfo = ReadEnvironmentInfo(session);
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
                     {
-                        result.Add(entries[i].Info);
+                        SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
+                        ComputeRightAlignedTargets(entries, envInfo, settings);
+
+                        List<DesktopIconInfo> result = new List<DesktopIconInfo>(entries.Count);
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            result.Add(entries[i].Info);
+                        }
+                        return result;
                     }
-                    return result;
-                }
-                finally
-                {
-                    FreePidls(entries);
+                    finally
+                    {
+                        FreePidls(entries);
+                    }
                 }
             }
         }
 
         public int ArrangeRight(AppSettings settings, out DesktopEnvironmentInfo envInfo)
         {
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                envInfo = ReadEnvironmentInfo(session);
-
-                // Always take over Windows' built-in left-aligned Auto Arrange when right-aligning or when configured.
-                if ((settings.AutoArrangeEnabled || settings.AutoDisableNativeAutoArrange) && envInfo.NativeAutoArrange && session.FolderView2 != null)
+                using (DesktopComSession session = OpenSession())
                 {
-                    session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
-                    envInfo.NativeAutoArrange = false;
-                }
+                    envInfo = ReadEnvironmentInfo(session);
 
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
-                {
-                    if (entries.Count == 0)
+                    // Always take over Windows' built-in left-aligned Auto Arrange when right-aligning or when configured.
+                    if ((settings.AutoArrangeEnabled || settings.AutoDisableNativeAutoArrange) && envInfo.NativeAutoArrange && session.FolderView2 != null)
                     {
-                        return 0;
+                        session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
+                        envInfo.NativeAutoArrange = false;
                     }
 
-                    // Auto-create an initial backup once if none exists yet.
-                    if (!File.Exists(AppSettings.BackupFilePath))
+                    List<ExclusionZone> activeZones = GetActiveExclusionZones(settings, envInfo);
+                    // Windows Snap-to-Grid forces icons onto fixed top-left grid cells and can push icons into exclusion zones.
+                    if (envInfo.NativeSnapToGrid && session.FolderView2 != null &&
+                        (settings.AutoArrangeEnabled || settings.AutoDisableNativeAutoArrange || activeZones.Count > 0))
                     {
-                        SaveBackupInternal(entries, envInfo);
+                        session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_SNAPTOGRID, 0);
+                        envInfo.NativeSnapToGrid = false;
                     }
 
-                    SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
-                    ComputeRightAlignedTargets(entries, envInfo, settings);
-
-                    IntPtr[] pidls = new IntPtr[entries.Count];
-                    POINT[] points = new POINT[entries.Count];
-                    for (int i = 0; i < entries.Count; i++)
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
                     {
-                        pidls[i] = entries[i].Pidl;
-                        points[i] = new POINT(entries[i].Info.TargetX, entries[i].Info.TargetY);
-                    }
+                        if (entries.Count == 0)
+                        {
+                            return 0;
+                        }
 
-                    ApplyPositionsFlickerFree(session, pidls, points);
-                    return entries.Count;
-                }
-                finally
-                {
-                    FreePidls(entries);
+                        // Auto-create an initial backup once if none exists yet.
+                        if (!File.Exists(AppSettings.BackupFilePath))
+                        {
+                            SaveBackupInternal(entries, envInfo);
+                        }
+
+                        SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
+                        ComputeRightAlignedTargets(entries, envInfo, settings);
+
+                        IntPtr[] pidls = new IntPtr[entries.Count];
+                        POINT[] points = new POINT[entries.Count];
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            pidls[i] = entries[i].Pidl;
+                            points[i] = new POINT(entries[i].Info.TargetX, entries[i].Info.TargetY);
+                        }
+
+                        ApplyPositionsFlickerFree(session, pidls, points);
+                        return entries.Count;
+                    }
+                    finally
+                    {
+                        FreePidls(entries);
+                    }
                 }
             }
         }
 
         public int BackupCurrentLayout()
         {
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                DesktopEnvironmentInfo env = ReadEnvironmentInfo(session);
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
+                using (DesktopComSession session = OpenSession())
                 {
-                    SaveBackupInternal(entries, env);
-                    return entries.Count;
-                }
-                finally
-                {
-                    FreePidls(entries);
+                    DesktopEnvironmentInfo env = ReadEnvironmentInfo(session);
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
+                    {
+                        SaveBackupInternal(entries, env);
+                        return entries.Count;
+                    }
+                    finally
+                    {
+                        FreePidls(entries);
+                    }
                 }
             }
         }
 
         public DesktopLayoutBackup GetSavedLayoutMetadata()
         {
-            if (!File.Exists(AppSettings.BackupFilePath))
+            lock (_shellSyncLock)
             {
-                return null;
-            }
-            try
-            {
-                using (FileStream fs = new FileStream(AppSettings.BackupFilePath, FileMode.Open, FileAccess.Read))
+                if (!File.Exists(AppSettings.BackupFilePath))
                 {
-                    DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(DesktopLayoutBackup));
-                    return serializer.ReadObject(fs) as DesktopLayoutBackup;
+                    return null;
                 }
-            }
-            catch
-            {
-                return null;
+                try
+                {
+                    using (FileStream fs = new FileStream(AppSettings.BackupFilePath, FileMode.Open, FileAccess.Read))
+                    {
+                        DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(DesktopLayoutBackup));
+                        return serializer.ReadObject(fs) as DesktopLayoutBackup;
+                    }
+                }
+                catch
+                {
+                    return null;
+                }
             }
         }
 
         public bool DisableNativeAutoArrange()
         {
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                if (session.FolderView2 == null) return false;
-                uint flags;
-                if (session.FolderView2.GetCurrentFolderFlags(out flags) == 0 && (flags & ShellConstants.FWF_AUTOARRANGE) != 0)
+                using (DesktopComSession session = OpenSession())
                 {
-                    session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
-                    return true;
+                    if (session.FolderView2 == null) return false;
+                    uint flags;
+                    if (session.FolderView2.GetCurrentFolderFlags(out flags) == 0 && (flags & ShellConstants.FWF_AUTOARRANGE) != 0)
+                    {
+                        session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
             }
         }
 
@@ -333,36 +374,57 @@ namespace DesktopRightAlign.Native
         public bool NeedsRightAlignTakeover(AppSettings settings, int tolerancePx, out bool nativeAutoArrangeWasOn)
         {
             nativeAutoArrangeWasOn = false;
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                DesktopEnvironmentInfo env = ReadEnvironmentInfo(session);
-                if (env.NativeAutoArrange)
+                using (DesktopComSession session = OpenSession())
                 {
-                    nativeAutoArrangeWasOn = true;
-                    return true;
-                }
-
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
-                {
-                    if (entries.Count == 0) return false;
-                    SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
-                    ComputeRightAlignedTargets(entries, env, settings);
-
-                    for (int i = 0; i < entries.Count; i++)
+                    DesktopEnvironmentInfo env = ReadEnvironmentInfo(session);
+                    if (env.NativeAutoArrange)
                     {
-                        DesktopIconInfo info = entries[i].Info;
-                        if (Math.Abs(info.CurrentX - info.TargetX) > tolerancePx ||
-                            Math.Abs(info.CurrentY - info.TargetY) > tolerancePx)
-                        {
-                            return true;
-                        }
+                        nativeAutoArrangeWasOn = true;
+                        return true;
                     }
-                    return false;
-                }
-                finally
-                {
-                    FreePidls(entries);
+
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
+                    {
+                        if (entries.Count == 0) return false;
+                        SortEntriesNative(session, entries, settings.SortMode, settings.SortAscending);
+                        ComputeRightAlignedTargets(entries, env, settings);
+
+                        List<ExclusionZone> activeZones = GetActiveExclusionZones(settings, env);
+                        int stepX, stepY;
+                        ResolveGridStep(env, settings, out stepX, out stepY);
+                        const int inset = 4;
+
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            DesktopIconInfo info = entries[i].Info;
+                            if (Math.Abs(info.CurrentX - info.TargetX) > tolerancePx ||
+                                Math.Abs(info.CurrentY - info.TargetY) > tolerancePx)
+                            {
+                                return true;
+                            }
+
+                            if (activeZones.Count > 0)
+                            {
+                                bool curInZone = IntersectsAnyZone(info.CurrentX + inset, info.CurrentY + inset, info.CurrentX + stepX - inset, info.CurrentY + stepY - inset, activeZones, env, settings.AdaptiveDpiScaling);
+                                if (curInZone)
+                                {
+                                    bool targetInZone = IntersectsAnyZone(info.TargetX + inset, info.TargetY + inset, info.TargetX + stepX - inset, info.TargetY + stepY - inset, activeZones, env, settings.AdaptiveDpiScaling);
+                                    if (!targetInZone)
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        return false;
+                    }
+                    finally
+                    {
+                        FreePidls(entries);
+                    }
                 }
             }
         }
@@ -404,51 +466,54 @@ namespace DesktopRightAlign.Native
                 }
             }
 
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
+                using (DesktopComSession session = OpenSession())
                 {
-                    int matched = 0;
-                    int drifted = 0;
-                    for (int i = 0; i < entries.Count; i++)
+                    DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
                     {
-                        DesktopItemEntry entry = entries[i];
-                        SavedIconPosition saved = null;
-                        if (!string.IsNullOrEmpty(entry.Info.ParsingName))
+                        int matched = 0;
+                        int drifted = 0;
+                        for (int i = 0; i < entries.Count; i++)
                         {
-                            byParsing.TryGetValue(entry.Info.ParsingName, out saved);
-                        }
-                        if (saved == null && !string.IsNullOrEmpty(entry.Info.DisplayName))
-                        {
-                            byDisplay.TryGetValue(entry.Info.DisplayName, out saved);
-                        }
-
-                        if (saved != null)
-                        {
-                            matched++;
-                            POINT target = MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling);
-                            int dx = Math.Abs(entry.Info.CurrentX - target.X);
-                            int dy = Math.Abs(entry.Info.CurrentY - target.Y);
-                            if (dx > tolerancePx || dy > tolerancePx)
+                            DesktopItemEntry entry = entries[i];
+                            SavedIconPosition saved = null;
+                            if (!string.IsNullOrEmpty(entry.Info.ParsingName))
                             {
-                                drifted++;
+                                byParsing.TryGetValue(entry.Info.ParsingName, out saved);
+                            }
+                            if (saved == null && !string.IsNullOrEmpty(entry.Info.DisplayName))
+                            {
+                                byDisplay.TryGetValue(entry.Info.DisplayName, out saved);
+                            }
+
+                            if (saved != null)
+                            {
+                                matched++;
+                                POINT target = MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling);
+                                int dx = Math.Abs(entry.Info.CurrentX - target.X);
+                                int dy = Math.Abs(entry.Info.CurrentY - target.Y);
+                                if (dx > tolerancePx || dy > tolerancePx)
+                                {
+                                    drifted++;
+                                }
                             }
                         }
-                    }
 
-                    if (matched == 0)
+                        if (matched == 0)
+                        {
+                            return false;
+                        }
+
+                        // If >= 2 icons (or >= 25% of icons) suddenly drifted, Windows likely reset the desktop layout
+                        return drifted >= 2 || (matched == 1 && drifted == 1) || ((double)drifted / matched >= 0.25);
+                    }
+                    finally
                     {
-                        return false;
+                        FreePidls(entries);
                     }
-
-                    // If >= 2 icons (or >= 25% of icons) suddenly drifted, Windows likely reset the desktop layout
-                    return drifted >= 2 || (matched == 1 && drifted == 1) || ((double)drifted / matched >= 0.25);
-                }
-                finally
-                {
-                    FreePidls(entries);
                 }
             }
         }
@@ -492,49 +557,52 @@ namespace DesktopRightAlign.Native
                 }
             }
 
-            using (DesktopComSession session = OpenSession())
+            lock (_shellSyncLock)
             {
-                if (session.FolderView2 != null)
+                using (DesktopComSession session = OpenSession())
                 {
-                    session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
-                }
-
-                DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
-                List<DesktopItemEntry> entries = EnumerateItems(session);
-                try
-                {
-                    List<IntPtr> pidls = new List<IntPtr>();
-                    List<POINT> points = new List<POINT>();
-
-                    for (int i = 0; i < entries.Count; i++)
+                    if (session.FolderView2 != null)
                     {
-                        DesktopItemEntry entry = entries[i];
-                        SavedIconPosition saved = null;
-                        if (!string.IsNullOrEmpty(entry.Info.ParsingName))
-                        {
-                            byParsing.TryGetValue(entry.Info.ParsingName, out saved);
-                        }
-                        if (saved == null && !string.IsNullOrEmpty(entry.Info.DisplayName))
-                        {
-                            byDisplay.TryGetValue(entry.Info.DisplayName, out saved);
-                        }
-
-                        if (saved != null)
-                        {
-                            pidls.Add(entry.Pidl);
-                            points.Add(MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling));
-                        }
+                        session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
                     }
 
-                    if (pidls.Count > 0)
+                    DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
+                    List<DesktopItemEntry> entries = EnumerateItems(session);
+                    try
                     {
-                        ApplyPositionsFlickerFree(session, pidls.ToArray(), points.ToArray());
+                        List<IntPtr> pidls = new List<IntPtr>();
+                        List<POINT> points = new List<POINT>();
+
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            DesktopItemEntry entry = entries[i];
+                            SavedIconPosition saved = null;
+                            if (!string.IsNullOrEmpty(entry.Info.ParsingName))
+                            {
+                                byParsing.TryGetValue(entry.Info.ParsingName, out saved);
+                            }
+                            if (saved == null && !string.IsNullOrEmpty(entry.Info.DisplayName))
+                            {
+                                byDisplay.TryGetValue(entry.Info.DisplayName, out saved);
+                            }
+
+                            if (saved != null)
+                            {
+                                pidls.Add(entry.Pidl);
+                                points.Add(MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling));
+                            }
+                        }
+
+                        if (pidls.Count > 0)
+                        {
+                            ApplyPositionsFlickerFree(session, pidls.ToArray(), points.ToArray());
+                        }
+                        return pidls.Count;
                     }
-                    return pidls.Count;
-                }
-                finally
-                {
-                    FreePidls(entries);
+                    finally
+                    {
+                        FreePidls(entries);
+                    }
                 }
             }
         }
@@ -824,7 +892,7 @@ namespace DesktopRightAlign.Native
             return settings.FilesAlign;
         }
 
-        private void ComputeRightAlignedTargets(List<DesktopItemEntry> entries, DesktopEnvironmentInfo envInfo, AppSettings settings)
+        private static void ResolveGridStep(DesktopEnvironmentInfo envInfo, AppSettings settings, out int stepX, out int stepY)
         {
             double dpiScaleX = settings.AdaptiveDpiScaling ? envInfo.DpiScaleX : 1.0;
             double dpiScaleY = settings.AdaptiveDpiScaling ? envInfo.DpiScaleY : 1.0;
@@ -832,10 +900,56 @@ namespace DesktopRightAlign.Native
             int scaledCustomX = (int)Math.Round(settings.CustomHorizontalSpacing * dpiScaleX);
             int scaledCustomY = (int)Math.Round(settings.CustomVerticalSpacing * dpiScaleY);
 
-            int stepX = settings.UseNativeGridSpacing ? envInfo.SpacingX : scaledCustomX;
-            int stepY = settings.UseNativeGridSpacing ? envInfo.SpacingY : scaledCustomY;
+            stepX = settings.UseNativeGridSpacing ? envInfo.SpacingX : scaledCustomX;
+            stepY = settings.UseNativeGridSpacing ? envInfo.SpacingY : scaledCustomY;
             if (stepX < 48) stepX = 48;
             if (stepY < 48) stepY = 48;
+        }
+
+        private static List<ExclusionZone> GetActiveExclusionZones(AppSettings settings, DesktopEnvironmentInfo envInfo)
+        {
+            List<ExclusionZone> activeZones = new List<ExclusionZone>();
+            if (settings == null || !settings.ExclusionZonesEnabled || settings.ExclusionZones == null)
+            {
+                return activeZones;
+            }
+
+            List<ExclusionZone> snapshot;
+            lock (settings.ExclusionZones)
+            {
+                snapshot = new List<ExclusionZone>(settings.ExclusionZones);
+            }
+
+            for (int z = 0; z < snapshot.Count; z++)
+            {
+                ExclusionZone zone = snapshot[z];
+                if (zone != null && zone.Enabled && zone.HasValidGeometry() && zone.MatchesEnvironment(envInfo))
+                {
+                    activeZones.Add(zone);
+                }
+            }
+            return activeZones;
+        }
+
+        private static bool IntersectsAnyZone(int left, int top, int right, int bottom, List<ExclusionZone> activeZones, DesktopEnvironmentInfo envInfo, bool adaptiveDpiScaling)
+        {
+            for (int z = 0; z < activeZones.Count; z++)
+            {
+                if (activeZones[z].Intersects(left, top, right, bottom, envInfo, adaptiveDpiScaling))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void ComputeRightAlignedTargets(List<DesktopItemEntry> entries, DesktopEnvironmentInfo envInfo, AppSettings settings)
+        {
+            double dpiScaleX = settings.AdaptiveDpiScaling ? envInfo.DpiScaleX : 1.0;
+            double dpiScaleY = settings.AdaptiveDpiScaling ? envInfo.DpiScaleY : 1.0;
+
+            int stepX, stepY;
+            ResolveGridStep(envInfo, settings, out stepX, out stepY);
 
             int marginRight = (int)Math.Round(settings.RightMargin * dpiScaleX);
             int marginLeft = (int)Math.Round(settings.LeftMargin * dpiScaleX);
@@ -857,18 +971,7 @@ namespace DesktopRightAlign.Native
 
             int maxColumns = Math.Max(1, ((workRight - workLeft) / stepX) + 1);
 
-            List<ExclusionZone> activeZones = new List<ExclusionZone>();
-            if (settings.ExclusionZonesEnabled && settings.ExclusionZones != null)
-            {
-                for (int z = 0; z < settings.ExclusionZones.Count; z++)
-                {
-                    ExclusionZone zone = settings.ExclusionZones[z];
-                    if (zone != null && zone.Enabled && zone.HasValidGeometry() && zone.MatchesEnvironment(envInfo))
-                    {
-                        activeZones.Add(zone);
-                    }
-                }
-            }
+            List<ExclusionZone> activeZones = GetActiveExclusionZones(settings, envInfo);
 
             List<DesktopItemEntry> leftEntries = new List<DesktopItemEntry>();
             List<DesktopItemEntry> rightEntries = new List<DesktopItemEntry>();
@@ -884,16 +987,27 @@ namespace DesktopRightAlign.Native
                 }
             }
 
-            HashSet<long> occupiedCells = new HashSet<long>();
-            AssignSideTargets(leftEntries, true, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedCells, settings.FlowDirection);
-            AssignSideTargets(rightEntries, false, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedCells, settings.FlowDirection);
+            List<RECT> occupiedSlots = new List<RECT>(entries.Count);
+            AssignSideTargets(leftEntries, true, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedSlots, settings.FlowDirection);
+            AssignSideTargets(rightEntries, false, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedSlots, settings.FlowDirection);
         }
 
-        private static long PackCellKey(int x, int y, int stepX, int stepY)
+        private static bool IsSlotOccupied(int x, int y, int stepX, int stepY, List<RECT> occupiedSlots)
         {
-            int gx = x / Math.Max(1, stepX);
-            int gy = y / Math.Max(1, stepY);
-            return ((long)gx << 32) | (uint)gy;
+            const int inset = 4;
+            int l = x + inset;
+            int t = y + inset;
+            int r = x + stepX - inset;
+            int b = y + stepY - inset;
+            for (int i = 0; i < occupiedSlots.Count; i++)
+            {
+                RECT occ = occupiedSlots[i];
+                if (l < occ.Right && r > occ.Left && t < occ.Bottom && b > occ.Top)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static void AssignSideTargets(
@@ -913,7 +1027,7 @@ namespace DesktopRightAlign.Native
             List<ExclusionZone> activeZones,
             DesktopEnvironmentInfo envInfo,
             bool adaptiveDpiScaling,
-            HashSet<long> occupiedCells,
+            List<RECT> occupiedSlots,
             VerticalFlowDirection flowDirection)
         {
             if (sideEntries.Count == 0) return;
@@ -934,34 +1048,18 @@ namespace DesktopRightAlign.Native
                         ? Math.Max(workTop, bottomStartY - (row * stepY))
                         : topStartY + (row * stepY);
 
-                    long cellKey = PackCellKey(x, y, stepX, stepY);
-                    if (occupiedCells.Contains(cellKey))
+                    if (IsSlotOccupied(x, y, stepX, stepY, occupiedSlots))
                     {
                         continue;
                     }
 
-                    bool blocked = false;
-                    if (activeZones.Count > 0)
-                    {
-                        int cellLeft = x + inset;
-                        int cellTop = y + inset;
-                        int cellRight = x + stepX - inset;
-                        int cellBottom = y + stepY - inset;
-
-                        for (int z = 0; z < activeZones.Count; z++)
-                        {
-                            if (activeZones[z].Intersects(cellLeft, cellTop, cellRight, cellBottom, envInfo, adaptiveDpiScaling))
-                            {
-                                blocked = true;
-                                break;
-                            }
-                        }
-                    }
+                    bool blocked = activeZones.Count > 0 &&
+                        IntersectsAnyZone(x + inset, y + inset, x + stepX - inset, y + stepY - inset, activeZones, envInfo, adaptiveDpiScaling);
 
                     if (!blocked)
                     {
                         availableSlots.Add(new POINT(x, y));
-                        occupiedCells.Add(cellKey);
+                        occupiedSlots.Add(new RECT { Left = x + inset, Top = y + inset, Right = x + stepX - inset, Bottom = y + stepY - inset });
                         if (availableSlots.Count >= sideEntries.Count)
                         {
                             break;

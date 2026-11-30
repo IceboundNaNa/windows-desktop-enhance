@@ -355,10 +355,6 @@
                                                             <TextBlock x:Name="LblBtnDrawZoneFull" Text="框选避让" VerticalAlignment="Center"/>
                                                         </StackPanel>
                                                     </Button>
-                                                    <Button x:Name="BtnAddRatioZone" Content="+ 比例配置"
-                                                            Style="{StaticResource FluentButtonStyle}"
-                                                            Padding="10,5" FontSize="12" Margin="0,0,6,0"
-                                                            Click="BtnAddRatioZone_Click"/>
                                                     <Button x:Name="BtnClearZones" Content="清空当前比例"
                                                             Style="{StaticResource FluentButtonStyle}"
                                                             Padding="10,5" FontSize="12" Margin="0,0,10,0"

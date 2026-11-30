@@ -99,6 +99,10 @@ namespace DesktopRightAlign.Native
             try
             {
                 IntPtr hMonitor = MonitorFromWindow(desktopHwnd, MONITOR_DEFAULTTOPRIMARY);
+                if (hMonitor == IntPtr.Zero && desktopHwnd != IntPtr.Zero)
+                {
+                    hMonitor = MonitorFromWindow(IntPtr.Zero, MONITOR_DEFAULTTOPRIMARY);
+                }
                 if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, out dpiX, out dpiY) == 0 && dpiX > 0 && dpiY > 0)
                 {
                     return;
@@ -171,19 +175,22 @@ namespace DesktopRightAlign.Native
 
         public static void GetPrimaryDesktopMonitorInfo(IntPtr desktopListViewHwnd, out RECT rcMonitor, out RECT rcWork)
         {
-            if (desktopListViewHwnd != IntPtr.Zero)
+            // MonitorFromWindow returns IntPtr.Zero when desktopListViewHwnd is invalid/transient;
+            // fall back to IntPtr.Zero + MONITOR_DEFAULTTOPRIMARY so we still get true full monitor bounds.
+            IntPtr hMonitor = MonitorFromWindow(desktopListViewHwnd, MONITOR_DEFAULTTOPRIMARY);
+            if (hMonitor == IntPtr.Zero && desktopListViewHwnd != IntPtr.Zero)
             {
-                IntPtr hMonitor = MonitorFromWindow(desktopListViewHwnd, MONITOR_DEFAULTTOPRIMARY);
-                if (hMonitor != IntPtr.Zero)
+                hMonitor = MonitorFromWindow(IntPtr.Zero, MONITOR_DEFAULTTOPRIMARY);
+            }
+            if (hMonitor != IntPtr.Zero)
+            {
+                MONITORINFO mi = new MONITORINFO();
+                mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                if (GetMonitorInfo(hMonitor, ref mi))
                 {
-                    MONITORINFO mi = new MONITORINFO();
-                    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-                    if (GetMonitorInfo(hMonitor, ref mi))
-                    {
-                        rcMonitor = mi.rcMonitor;
-                        rcWork = mi.rcWork;
-                        return;
-                    }
+                    rcMonitor = mi.rcMonitor;
+                    rcWork = mi.rcWork;
+                    return;
                 }
             }
 
