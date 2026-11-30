@@ -9,6 +9,7 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
         Cursor="Cross"
         KeyDown="Window_KeyDown"
         Loaded="Window_Loaded">
@@ -32,14 +33,15 @@
                     <Border Background="#CC1F1F1F"
                             HorizontalAlignment="Left"
                             VerticalAlignment="Top"
-                            Margin="6"
-                            Padding="8,4"
+                            Margin="5"
+                            Padding="6,4"
                             CornerRadius="2">
                         <TextBlock x:Name="SelectionSizeText"
                                    Foreground="White"
-                                   FontFamily="Microsoft YaHei UI, Segoe UI"
+                                   FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
                                    FontSize="12"
-                                   FontWeight="SemiBold"/>
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"/>
                     </Border>
 
                     <!-- 8 Resize Grip Handles (Edit Mode) -->
@@ -74,8 +76,10 @@
                     <TextBlock x:Name="OverlayHintText"
                                Text="Drag on the desktop to draw an exclusion zone"
                                Foreground="White"
-                               FontFamily="Microsoft YaHei UI, Segoe UI"
+                               FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
                                FontSize="13"
+                               TextWrapping="Wrap"
+                               MaxWidth="780"
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>

@@ -13,6 +13,7 @@
         ResizeMode="CanResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
         Background="Transparent">
 
     <WindowChrome.WindowChrome>
@@ -97,8 +98,10 @@
                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <TextBlock x:Name="SidebarStatusText" Text="手动模式" FontSize="12.5"
                                            FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="SidebarBackupText" Text="未保存布局" FontSize="11"
+                                <TextBlock x:Name="SidebarTakeoverText" Text="接管状态：未接管" FontSize="11"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SidebarBackupText" Text="未保存布局" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
                     </DockPanel>

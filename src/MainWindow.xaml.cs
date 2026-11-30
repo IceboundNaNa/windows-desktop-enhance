@@ -455,6 +455,12 @@ namespace DesktopRightAlign
             {
                 SidebarStatusText.Text = LocalizationService.T("StatusManual");
             }
+
+            if (SidebarTakeoverText != null)
+            {
+                bool takenOver = _settings.AutoArrangeEnabled && (_cachedEnv == null || !_cachedEnv.NativeAutoArrange);
+                SidebarTakeoverText.Text = LocalizationService.T(takenOver ? "TakeoverActive" : "TakeoverInactive");
+            }
         }
 
         private void UpdateSavedLayoutStatus()
@@ -493,6 +499,7 @@ namespace DesktopRightAlign
                 DesktopEnvironmentInfo env;
                 _cachedIcons = _iconManager.GetDesktopIconsWithPreview(_settings, out env);
                 _cachedEnv = env;
+                UpdateSidebarStatus();
 
                 PreviewMetaText.Text = string.Format(
                     "{0} · {1} ({2}×{3}) · DPI {4}%",

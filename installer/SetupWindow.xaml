@@ -11,6 +11,7 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
         Background="Transparent">
 
     <WindowChrome.WindowChrome>
@@ -30,7 +31,7 @@
         <SolidColorBrush x:Key="OnSecondaryContainer" Color="#EADDFF"/>
 
         <Style TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+            <Setter Property="FontFamily" Value="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         </Style>
 
@@ -38,7 +39,7 @@
             <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
             <Setter Property="Padding" Value="22,9"/>
-            <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+            <Setter Property="FontFamily" Value="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -67,7 +68,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}"/>
             <Setter Property="BorderThickness" Value="0.8"/>
             <Setter Property="Padding" Value="16,8"/>
-            <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+            <Setter Property="FontFamily" Value="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -114,7 +115,7 @@
 
         <Style x:Key="M3CheckBox" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+            <Setter Property="FontFamily" Value="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,5"/>
@@ -207,7 +208,7 @@
                                      BorderBrush="{DynamicResource BorderBrushSubtle}"
                                      BorderThickness="0.8"
                                      Padding="10,7"
-                                     FontFamily="Microsoft YaHei UI, Segoe UI"
+                                     FontFamily="HarmonyOS Sans SC, HarmonyOS Sans, Microsoft YaHei UI, Segoe UI"
                                      FontSize="12.5"
                                      VerticalContentAlignment="Center"/>
                             <Button x:Name="BtnBrowse" Grid.Column="1" Content="浏览..." Style="{StaticResource PillTonalBtn}"

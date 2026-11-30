@@ -1,5 +1,22 @@
 # Changelog / 更新日志
 
+## v1.4.2
+
+### What's New / 更新内容
+- **Zone Overlay Text Wrapping / 避让区域框选与修改文字支持换行**:
+  - Enabled automatic text wrapping (`TextWrapping="Wrap"`) and compact spacing for `SelectionSizeText` in `ZoneSelectorWindow`, preventing dimension/coordinate labels (e.g., narrow regions like `102×722 px (2280, 635)`) from clipping.
+  - Enabled wrapping on `OverlayHintText` and existing reference zone labels.
+- **Separated Auto-Arrange & Takeover Status / 侧边栏分开显示自动排布与接管状态**:
+  - Updated the sidebar status card so auto-arrange mode displays **自动排布 / Auto Align**, while system takeover status (`接管状态：已接管` / `接管状态：未接管`) is displayed cleanly on its own dedicated line across all 5 languages.
+- **HarmonyOS Sans Typography / 界面字体切换为 HarmonyOS Sans**:
+  - Updated WPF typography across the main window, theme styles, zone overlay, and installer to prioritize `HarmonyOS Sans SC, HarmonyOS Sans` with graceful system fallback (`Microsoft YaHei UI, Segoe UI`).
+
+### Downloads / 下载
+- **Portable Edition / 免安装绿色版**: `Windows Desktop Enhance.exe`
+- **Installer Edition / 安装版**: `Windows Desktop Enhance Setup.exe`
+
+---
+
 ## v1.4.1
 
 ### What's New / 更新内容

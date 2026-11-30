@@ -159,7 +159,8 @@ namespace DesktopRightAlign
                         Text = LocalizationService.F("OverlayExcludedTag", zone.Name),
                         Foreground = Brushes.White,
                         FontSize = 12,
-                        Margin = new Thickness(8, 6, 0, 0)
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(6, 5, 6, 5)
                     }
                 };
                 Canvas.SetLeft(b, x);
@@ -181,7 +182,7 @@ namespace DesktopRightAlign
             int physW = (int)Math.Round(rect.Width * _dpiScaleX);
             int physH = (int)Math.Round(rect.Height * _dpiScaleY);
 
-            SelectionSizeText.Text = string.Format("{0} × {1} px  ({2}, {3})", physW, physH, physX, physY);
+            SelectionSizeText.Text = string.Format("{0}×{1} px ({2}, {3})", physW, physH, physX, physY);
         }
 
         private DragAction HitTestEditRect(Point p)
