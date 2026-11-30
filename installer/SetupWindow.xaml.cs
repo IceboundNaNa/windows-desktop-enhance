@@ -180,7 +180,16 @@ namespace WindowsDesktopEnhance.Setup
             {
                 if (ChkLaunchAfter.IsChecked == true && !string.IsNullOrEmpty(_installedExePath) && File.Exists(_installedExePath))
                 {
-                    try { Process.Start(_installedExePath); } catch { }
+                    try
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo(_installedExePath, "--show");
+                        psi.WorkingDirectory = Path.GetDirectoryName(_installedExePath) ?? string.Empty;
+                        psi.UseShellExecute = true;
+                        Process.Start(psi);
+                    }
+                    catch
+                    {
+                    }
                 }
                 Close();
                 return;

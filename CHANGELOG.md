@@ -3,6 +3,7 @@
 ## v1.4.2
 
 ### What's New / 更新内容
+- **Open Window After Setup / 安装完成后自动打开主界面**: Passing `--show` when launching the app after installation in `SetupWindow` ensures the main window always opens and activates instead of silently hiding to the tray when `StartMinimizedToTray` is enabled.
 - **Zone Overlay Text Wrapping / 避让区域框选与修改文字支持换行**:
   - Enabled automatic text wrapping (`TextWrapping="Wrap"`) and compact spacing for `SelectionSizeText` in `ZoneSelectorWindow`, preventing dimension/coordinate labels (e.g., narrow regions like `102×722 px (2280, 635)`) from clipping.
   - Enabled wrapping on `OverlayHintText` and existing reference zone labels.

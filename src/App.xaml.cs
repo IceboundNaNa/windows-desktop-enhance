@@ -26,6 +26,7 @@ namespace DesktopRightAlign
             base.OnStartup(e);
 
             bool startMinimizedArg = false;
+            bool forceShowArg = false;
             if (e.Args != null)
             {
                 for (int i = 0; i < e.Args.Length; i++)
@@ -33,7 +34,10 @@ namespace DesktopRightAlign
                     if (string.Equals(e.Args[i], "--minimized", StringComparison.OrdinalIgnoreCase))
                     {
                         startMinimizedArg = true;
-                        break;
+                    }
+                    else if (string.Equals(e.Args[i], "--show", StringComparison.OrdinalIgnoreCase))
+                    {
+                        forceShowArg = true;
                     }
                 }
             }
@@ -42,12 +46,13 @@ namespace DesktopRightAlign
             LocalizationService.SetLanguage(settings.LanguageCode);
             ApplyTheme(settings);
 
-            MainWindow mainWindow = new MainWindow(settings, startMinimizedArg);
+            MainWindow mainWindow = new MainWindow(settings, !forceShowArg && startMinimizedArg);
             MainWindow = mainWindow;
 
-            if (!startMinimizedArg && !settings.StartMinimizedToTray)
+            if (forceShowArg || (!startMinimizedArg && !settings.StartMinimizedToTray))
             {
                 mainWindow.Show();
+                mainWindow.Activate();
             }
         }
 
