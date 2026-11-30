@@ -38,7 +38,35 @@ namespace DesktopRightAlign.Models
             {
                 return string.Format("{0}:{1}", rw, rh);
             }
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.##}:1", r);
+
+            if (r >= 32.0)
+            {
+                return string.Format("{0}:1", Math.Max(1, (int)Math.Round(r)));
+            }
+            if (r <= 1.0 / 32.0)
+            {
+                return string.Format("1:{0}", Math.Max(1, (int)Math.Round(1.0 / r)));
+            }
+
+            // Approximate arbitrary resolutions to a compact integer A:B ratio (never decimal or slash fraction)
+            int bestW = 16;
+            int bestH = 9;
+            double bestErr = double.MaxValue;
+            for (int h = 1; h <= 32; h++)
+            {
+                int w = (int)Math.Round(h * r);
+                if (w < 1 || w > 32) continue;
+                double approx = (double)w / h;
+                double err = Math.Abs(approx - r) / Math.Max(approx, r);
+                if (err + 1e-9 < bestErr)
+                {
+                    bestErr = err;
+                    bestW = w;
+                    bestH = h;
+                }
+            }
+            int bg = Gcd(bestW, bestH);
+            return string.Format("{0}:{1}", bestW / bg, bestH / bg);
         }
 
         public static bool TryParseKey(string key, out string normalizedKey, out double ratioValue)

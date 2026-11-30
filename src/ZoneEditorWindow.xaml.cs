@@ -38,9 +38,30 @@ namespace DesktopRightAlign
             _ratioKey = string.IsNullOrEmpty(initialRatioKey) ? "16:9" : initialRatioKey;
             _ratioValue = initialRatioValue > 0 ? initialRatioValue : 16.0 / 9.0;
 
+            string initNormKey;
+            double initNormVal;
+            if (AspectRatioHelper.TryParseKey(_ratioKey, out initNormKey, out initNormVal))
+            {
+                _ratioKey = initNormKey;
+                if (_ratioValue <= 0) _ratioValue = initNormVal;
+            }
+
             if (editingZone != null)
             {
-                if (!string.IsNullOrEmpty(editingZone.AspectRatioKey)) _ratioKey = editingZone.AspectRatioKey;
+                if (!string.IsNullOrEmpty(editingZone.AspectRatioKey))
+                {
+                    string editNormKey;
+                    double editNormVal;
+                    if (AspectRatioHelper.TryParseKey(editingZone.AspectRatioKey, out editNormKey, out editNormVal))
+                    {
+                        _ratioKey = editNormKey;
+                        _ratioValue = editingZone.AspectRatioValue > 0 ? editingZone.AspectRatioValue : editNormVal;
+                    }
+                    else
+                    {
+                        _ratioKey = editingZone.AspectRatioKey;
+                    }
+                }
                 if (editingZone.AspectRatioValue > 0) _ratioValue = editingZone.AspectRatioValue;
                 if (editingZone.NormWidth > 0 && editingZone.NormHeight > 0)
                 {
@@ -140,10 +161,10 @@ namespace DesktopRightAlign
 
         private void SyncPercentTextBoxes()
         {
-            TxtPctLeft.Text = (_normLeft * 100.0).ToString("0.#", CultureInfo.InvariantCulture);
-            TxtPctTop.Text = (_normTop * 100.0).ToString("0.#", CultureInfo.InvariantCulture);
-            TxtPctWidth.Text = (_normWidth * 100.0).ToString("0.#", CultureInfo.InvariantCulture);
-            TxtPctHeight.Text = (_normHeight * 100.0).ToString("0.#", CultureInfo.InvariantCulture);
+            TxtPctLeft.Text = ((int)Math.Round(_normLeft * 100.0)).ToString(CultureInfo.InvariantCulture);
+            TxtPctTop.Text = ((int)Math.Round(_normTop * 100.0)).ToString(CultureInfo.InvariantCulture);
+            TxtPctWidth.Text = ((int)Math.Round(_normWidth * 100.0)).ToString(CultureInfo.InvariantCulture);
+            TxtPctHeight.Text = ((int)Math.Round(_normHeight * 100.0)).ToString(CultureInfo.InvariantCulture);
         }
 
         private void DrawCanvas_SizeChanged(object sender, SizeChangedEventArgs e)

@@ -1150,6 +1150,17 @@ namespace DesktopRightAlign
                     }
                     changed = true;
                 }
+                else
+                {
+                    string normKey;
+                    double normVal;
+                    if (AspectRatioHelper.TryParseKey(z.AspectRatioKey, out normKey, out normVal) &&
+                        !string.Equals(z.AspectRatioKey, normKey, StringComparison.Ordinal))
+                    {
+                        z.AspectRatioKey = normKey;
+                        changed = true;
+                    }
+                }
                 if (z.NormWidth <= 0 || z.NormHeight <= 0)
                 {
                     z.SyncNormalizedFromPixels();
@@ -1174,7 +1185,16 @@ namespace DesktopRightAlign
 
         private static string GetZoneRatioKey(ExclusionZone zone, string fallbackRatioKey)
         {
-            if (zone != null && !string.IsNullOrEmpty(zone.AspectRatioKey)) return zone.AspectRatioKey;
+            if (zone != null && !string.IsNullOrEmpty(zone.AspectRatioKey))
+            {
+                string normKey;
+                double normVal;
+                if (AspectRatioHelper.TryParseKey(zone.AspectRatioKey, out normKey, out normVal))
+                {
+                    return normKey;
+                }
+                return zone.AspectRatioKey;
+            }
             return string.IsNullOrEmpty(fallbackRatioKey) ? "16:9" : fallbackRatioKey;
         }
 
