@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -29,7 +30,52 @@ namespace WindowsDesktopEnhance.Setup
 
             SelectCurrentLanguageRadio();
             ApplyLocalization();
+            SourceInitialized += OnSourceInitialized;
+            Loaded += delegate { AdaptSizeToWorkArea(); };
             _isInitializing = false;
+        }
+
+        private void OnSourceInitialized(object sender, EventArgs e)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                HwndSource source = HwndSource.FromHwnd(hwnd);
+                if (source != null)
+                {
+                    source.AddHook(WndProcHook);
+                }
+            }
+        }
+
+        private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == 0x02E0 /* WM_DPICHANGED */)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    AdaptSizeToWorkArea();
+                    UpdateCornerClip();
+                }));
+            }
+            return IntPtr.Zero;
+        }
+
+        private void AdaptSizeToWorkArea()
+        {
+            try
+            {
+                Rect work = SystemParameters.WorkArea;
+                if (work.Width <= 0 || work.Height <= 0) return;
+
+                double maxW = Math.Max(420, work.Width - 16);
+                double maxH = Math.Max(380, work.Height - 16);
+                if (Width > maxW) Width = maxW;
+                if (Height > maxH) Height = maxH;
+            }
+            catch
+            {
+            }
         }
 
         private void ApplySystemLightOrDarkTheme()
@@ -92,6 +138,11 @@ namespace WindowsDesktopEnhance.Setup
         }
 
         private void RootClipGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateCornerClip();
+        }
+
+        private void UpdateCornerClip()
         {
             if (RootClipGrid.ActualWidth > 0 && RootClipGrid.ActualHeight > 0)
             {

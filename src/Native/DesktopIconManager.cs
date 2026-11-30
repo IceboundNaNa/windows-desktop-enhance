@@ -141,7 +141,15 @@ namespace DesktopRightAlign.Native
 
         private DesktopEnvironmentInfo ReadEnvironmentInfo(DesktopComSession session)
         {
-            RECT workArea = Win32Interop.GetPrimaryDesktopWorkArea(session.ListViewHwnd);
+            RECT rcMonitor;
+            RECT workArea;
+            Win32Interop.GetPrimaryDesktopMonitorInfo(session.ListViewHwnd, out rcMonitor, out workArea);
+            uint dpiX;
+            uint dpiY;
+            Win32Interop.GetDesktopDpi(session.ListViewHwnd, out dpiX, out dpiY);
+
+            double aspectValue;
+            string aspectKey = AspectRatioHelper.NormalizeKey(rcMonitor.Width, rcMonitor.Height, out aspectValue);
 
             POINT spacing = new POINT(0, 0);
             int hr = session.FolderView.GetSpacing(ref spacing);
@@ -173,10 +181,16 @@ namespace DesktopRightAlign.Native
 
             return new DesktopEnvironmentInfo
             {
+                MonitorWidth = rcMonitor.Width,
+                MonitorHeight = rcMonitor.Height,
+                AspectRatioKey = aspectKey,
+                AspectRatioValue = aspectValue,
                 WorkAreaLeft = workArea.Left,
                 WorkAreaTop = workArea.Top,
                 WorkAreaWidth = workArea.Width,
                 WorkAreaHeight = workArea.Height,
+                DpiX = dpiX,
+                DpiY = dpiY,
                 SpacingX = spacing.X,
                 SpacingY = spacing.Y,
                 NativeAutoArrange = autoArrange,
@@ -364,6 +378,11 @@ namespace DesktopRightAlign.Native
         /// </summary>
         public bool HasDriftedFromSavedLayout(int tolerancePx)
         {
+            return HasDriftedFromSavedLayout(tolerancePx, true);
+        }
+
+        public bool HasDriftedFromSavedLayout(int tolerancePx, bool adaptiveDpiScaling)
+        {
             DesktopLayoutBackup backup = GetSavedLayoutMetadata();
             if (backup == null || backup.Icons == null || backup.Icons.Count == 0)
             {
@@ -387,6 +406,7 @@ namespace DesktopRightAlign.Native
 
             using (DesktopComSession session = OpenSession())
             {
+                DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
                 List<DesktopItemEntry> entries = EnumerateItems(session);
                 try
                 {
@@ -408,8 +428,9 @@ namespace DesktopRightAlign.Native
                         if (saved != null)
                         {
                             matched++;
-                            int dx = Math.Abs(entry.Info.CurrentX - saved.X);
-                            int dy = Math.Abs(entry.Info.CurrentY - saved.Y);
+                            POINT target = MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling);
+                            int dx = Math.Abs(entry.Info.CurrentX - target.X);
+                            int dy = Math.Abs(entry.Info.CurrentY - target.Y);
                             if (dx > tolerancePx || dy > tolerancePx)
                             {
                                 drifted++;
@@ -433,6 +454,11 @@ namespace DesktopRightAlign.Native
         }
 
         public int RestoreBackupLayout()
+        {
+            return RestoreBackupLayout(true);
+        }
+
+        public int RestoreBackupLayout(bool adaptiveDpiScaling)
         {
             if (!File.Exists(AppSettings.BackupFilePath))
             {
@@ -473,6 +499,7 @@ namespace DesktopRightAlign.Native
                     session.FolderView2.SetCurrentFolderFlags(ShellConstants.FWF_AUTOARRANGE, 0);
                 }
 
+                DesktopEnvironmentInfo currentEnv = ReadEnvironmentInfo(session);
                 List<DesktopItemEntry> entries = EnumerateItems(session);
                 try
                 {
@@ -495,7 +522,7 @@ namespace DesktopRightAlign.Native
                         if (saved != null)
                         {
                             pidls.Add(entry.Pidl);
-                            points.Add(new POINT(saved.X, saved.Y));
+                            points.Add(MapBackupPoint(saved.X, saved.Y, backup, currentEnv, adaptiveDpiScaling));
                         }
                     }
 
@@ -510,6 +537,36 @@ namespace DesktopRightAlign.Native
                     FreePidls(entries);
                 }
             }
+        }
+
+        private static POINT MapBackupPoint(int savedX, int savedY, DesktopLayoutBackup backup, DesktopEnvironmentInfo currentEnv, bool adaptiveDpiScaling)
+        {
+            if (!adaptiveDpiScaling || backup == null || currentEnv == null ||
+                backup.WorkAreaWidth <= 0 || backup.WorkAreaHeight <= 0 ||
+                currentEnv.WorkAreaWidth <= 0 || currentEnv.WorkAreaHeight <= 0)
+            {
+                return new POINT(savedX, savedY);
+            }
+
+            if (backup.WorkAreaWidth == currentEnv.WorkAreaWidth &&
+                backup.WorkAreaHeight == currentEnv.WorkAreaHeight &&
+                backup.WorkAreaLeft == currentEnv.WorkAreaLeft &&
+                backup.WorkAreaTop == currentEnv.WorkAreaTop)
+            {
+                return new POINT(savedX, savedY);
+            }
+
+            double scaleX = (double)currentEnv.WorkAreaWidth / backup.WorkAreaWidth;
+            double scaleY = (double)currentEnv.WorkAreaHeight / backup.WorkAreaHeight;
+            int mappedX = currentEnv.WorkAreaLeft + (int)Math.Round((savedX - backup.WorkAreaLeft) * scaleX);
+            int mappedY = currentEnv.WorkAreaTop + (int)Math.Round((savedY - backup.WorkAreaTop) * scaleY);
+
+            int maxX = Math.Max(currentEnv.WorkAreaLeft, currentEnv.WorkAreaLeft + currentEnv.WorkAreaWidth - Math.Max(48, currentEnv.SpacingX));
+            int maxY = Math.Max(currentEnv.WorkAreaTop, currentEnv.WorkAreaTop + currentEnv.WorkAreaHeight - Math.Max(48, currentEnv.SpacingY));
+
+            mappedX = Math.Max(currentEnv.WorkAreaLeft, Math.Min(maxX, mappedX));
+            mappedY = Math.Max(currentEnv.WorkAreaTop, Math.Min(maxY, mappedY));
+            return new POINT(mappedX, mappedY);
         }
 
         private void ApplyPositionsFlickerFree(DesktopComSession session, IntPtr[] pidls, POINT[] points)
@@ -769,23 +826,34 @@ namespace DesktopRightAlign.Native
 
         private void ComputeRightAlignedTargets(List<DesktopItemEntry> entries, DesktopEnvironmentInfo envInfo, AppSettings settings)
         {
-            int stepX = settings.UseNativeGridSpacing ? envInfo.SpacingX : settings.CustomHorizontalSpacing;
-            int stepY = settings.UseNativeGridSpacing ? envInfo.SpacingY : settings.CustomVerticalSpacing;
+            double dpiScaleX = settings.AdaptiveDpiScaling ? envInfo.DpiScaleX : 1.0;
+            double dpiScaleY = settings.AdaptiveDpiScaling ? envInfo.DpiScaleY : 1.0;
+
+            int scaledCustomX = (int)Math.Round(settings.CustomHorizontalSpacing * dpiScaleX);
+            int scaledCustomY = (int)Math.Round(settings.CustomVerticalSpacing * dpiScaleY);
+
+            int stepX = settings.UseNativeGridSpacing ? envInfo.SpacingX : scaledCustomX;
+            int stepY = settings.UseNativeGridSpacing ? envInfo.SpacingY : scaledCustomY;
             if (stepX < 48) stepX = 48;
             if (stepY < 48) stepY = 48;
+
+            int marginRight = (int)Math.Round(settings.RightMargin * dpiScaleX);
+            int marginLeft = (int)Math.Round(settings.LeftMargin * dpiScaleX);
+            int marginTop = (int)Math.Round(settings.TopMargin * dpiScaleY);
+            int marginBottom = (int)Math.Round(settings.BottomMargin * dpiScaleY);
 
             int workLeft = envInfo.WorkAreaLeft;
             int workTop = envInfo.WorkAreaTop;
             int workRight = envInfo.WorkAreaLeft + envInfo.WorkAreaWidth;
             int workBottom = envInfo.WorkAreaTop + envInfo.WorkAreaHeight;
 
-            int usableHeight = (workBottom - settings.BottomMargin) - (workTop + settings.TopMargin);
+            int usableHeight = (workBottom - marginBottom) - (workTop + marginTop);
             int rowsPerColumn = Math.Max(1, usableHeight / stepY);
 
-            int leftStartX = workLeft + settings.LeftMargin;
-            int rightStartX = workRight - settings.RightMargin - stepX;
-            int topStartY = workTop + settings.TopMargin;
-            int bottomStartY = workBottom - settings.BottomMargin - stepY;
+            int leftStartX = workLeft + marginLeft;
+            int rightStartX = workRight - marginRight - stepX;
+            int topStartY = workTop + marginTop;
+            int bottomStartY = workBottom - marginBottom - stepY;
 
             int maxColumns = Math.Max(1, ((workRight - workLeft) / stepX) + 1);
 
@@ -795,7 +863,7 @@ namespace DesktopRightAlign.Native
                 for (int z = 0; z < settings.ExclusionZones.Count; z++)
                 {
                     ExclusionZone zone = settings.ExclusionZones[z];
-                    if (zone != null && zone.Enabled && zone.Width > 0 && zone.Height > 0)
+                    if (zone != null && zone.Enabled && zone.HasValidGeometry() && zone.MatchesEnvironment(envInfo))
                     {
                         activeZones.Add(zone);
                     }
@@ -817,8 +885,8 @@ namespace DesktopRightAlign.Native
             }
 
             HashSet<long> occupiedCells = new HashSet<long>();
-            AssignSideTargets(leftEntries, true, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, occupiedCells, settings.FlowDirection);
-            AssignSideTargets(rightEntries, false, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, occupiedCells, settings.FlowDirection);
+            AssignSideTargets(leftEntries, true, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedCells, settings.FlowDirection);
+            AssignSideTargets(rightEntries, false, leftStartX, rightStartX, workLeft, workRight, workTop, topStartY, bottomStartY, stepX, stepY, rowsPerColumn, maxColumns, activeZones, envInfo, settings.AdaptiveDpiScaling, occupiedCells, settings.FlowDirection);
         }
 
         private static long PackCellKey(int x, int y, int stepX, int stepY)
@@ -843,6 +911,8 @@ namespace DesktopRightAlign.Native
             int rowsPerColumn,
             int maxColumns,
             List<ExclusionZone> activeZones,
+            DesktopEnvironmentInfo envInfo,
+            bool adaptiveDpiScaling,
             HashSet<long> occupiedCells,
             VerticalFlowDirection flowDirection)
         {
@@ -880,7 +950,7 @@ namespace DesktopRightAlign.Native
 
                         for (int z = 0; z < activeZones.Count; z++)
                         {
-                            if (activeZones[z].Intersects(cellLeft, cellTop, cellRight, cellBottom))
+                            if (activeZones[z].Intersects(cellLeft, cellTop, cellRight, cellBottom, envInfo, adaptiveDpiScaling))
                             {
                                 blocked = true;
                                 break;
@@ -943,8 +1013,12 @@ namespace DesktopRightAlign.Native
             DesktopLayoutBackup backup = new DesktopLayoutBackup
             {
                 SavedAtUtc = DateTime.UtcNow.ToString("o"),
+                WorkAreaLeft = envInfo != null ? envInfo.WorkAreaLeft : 0,
+                WorkAreaTop = envInfo != null ? envInfo.WorkAreaTop : 0,
                 WorkAreaWidth = envInfo != null ? envInfo.WorkAreaWidth : 0,
-                WorkAreaHeight = envInfo != null ? envInfo.WorkAreaHeight : 0
+                WorkAreaHeight = envInfo != null ? envInfo.WorkAreaHeight : 0,
+                DpiX = envInfo != null ? envInfo.DpiX : 96,
+                DpiY = envInfo != null ? envInfo.DpiY : 96
             };
 
             for (int i = 0; i < entries.Count; i++)

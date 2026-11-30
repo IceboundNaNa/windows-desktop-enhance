@@ -30,6 +30,42 @@ namespace DesktopRightAlign.Models
         [DataMember]
         public bool Enabled { get; set; }
 
+        [DataMember]
+        public int ReferenceWorkLeft { get; set; }
+
+        [DataMember]
+        public int ReferenceWorkTop { get; set; }
+
+        [DataMember]
+        public int ReferenceWorkWidth { get; set; }
+
+        [DataMember]
+        public int ReferenceWorkHeight { get; set; }
+
+        [DataMember]
+        public string AspectRatioKey { get; set; }
+
+        [DataMember]
+        public double AspectRatioValue { get; set; }
+
+        [DataMember]
+        public int ReferenceMonitorWidth { get; set; }
+
+        [DataMember]
+        public int ReferenceMonitorHeight { get; set; }
+
+        [DataMember]
+        public double NormLeft { get; set; }
+
+        [DataMember]
+        public double NormTop { get; set; }
+
+        [DataMember]
+        public double NormWidth { get; set; }
+
+        [DataMember]
+        public double NormHeight { get; set; }
+
         public int Right { get { return Left + Width; } }
         public int Bottom { get { return Top + Height; } }
 
@@ -40,10 +76,102 @@ namespace DesktopRightAlign.Models
             Enabled = true;
         }
 
+        public bool HasValidGeometry()
+        {
+            return (Width > 0 && Height > 0) || (NormWidth > 0 && NormHeight > 0);
+        }
+
+        public void SyncNormalizedFromPixels()
+        {
+            if (ReferenceWorkWidth > 0 && ReferenceWorkHeight > 0 && Width > 0 && Height > 0)
+            {
+                NormLeft = Math.Max(0.0, Math.Min(1.0, (double)(Left - ReferenceWorkLeft) / ReferenceWorkWidth));
+                NormTop = Math.Max(0.0, Math.Min(1.0, (double)(Top - ReferenceWorkTop) / ReferenceWorkHeight));
+                NormWidth = Math.Max(0.01, Math.Min(1.0, (double)Width / ReferenceWorkWidth));
+                NormHeight = Math.Max(0.01, Math.Min(1.0, (double)Height / ReferenceWorkHeight));
+            }
+        }
+
+        public bool MatchesEnvironment(DesktopEnvironmentInfo env)
+        {
+            if (env == null) return true;
+            if (AspectRatioValue > 0 && env.AspectRatioValue > 0)
+            {
+                return AspectRatioHelper.AreSame(AspectRatioValue, env.AspectRatioValue);
+            }
+            if (!string.IsNullOrEmpty(AspectRatioKey) && !string.IsNullOrEmpty(env.AspectRatioKey))
+            {
+                return string.Equals(AspectRatioKey, env.AspectRatioKey, StringComparison.OrdinalIgnoreCase);
+            }
+            if (ReferenceWorkWidth > 0 && ReferenceWorkHeight > 0 && env.WorkAreaWidth > 0 && env.WorkAreaHeight > 0)
+            {
+                double refRatio = (double)ReferenceWorkWidth / ReferenceWorkHeight;
+                double curRatio = (double)env.WorkAreaWidth / env.WorkAreaHeight;
+                return Math.Abs(refRatio - curRatio) / Math.Max(refRatio, curRatio) <= 0.05;
+            }
+            return true;
+        }
+
+        public void GetAdaptedBounds(DesktopEnvironmentInfo env, bool adaptiveScaling, out int outLeft, out int outTop, out int outRight, out int outBottom)
+        {
+            if (env != null && env.WorkAreaWidth > 0 && env.WorkAreaHeight > 0)
+            {
+                // Exact pixel match when same work area dimensions & origin
+                if (Width > 0 && Height > 0 &&
+                    ReferenceWorkWidth == env.WorkAreaWidth && ReferenceWorkHeight == env.WorkAreaHeight &&
+                    ReferenceWorkLeft == env.WorkAreaLeft && ReferenceWorkTop == env.WorkAreaTop)
+                {
+                    outLeft = Left;
+                    outTop = Top;
+                    outRight = Left + Width;
+                    outBottom = Top + Height;
+                    return;
+                }
+
+                // Proportional mapping across any resolutions sharing the aspect ratio
+                if (NormWidth > 0 && NormHeight > 0)
+                {
+                    outLeft = env.WorkAreaLeft + (int)Math.Round(NormLeft * env.WorkAreaWidth);
+                    outTop = env.WorkAreaTop + (int)Math.Round(NormTop * env.WorkAreaHeight);
+                    int w = Math.Max(16, (int)Math.Round(NormWidth * env.WorkAreaWidth));
+                    int h = Math.Max(16, (int)Math.Round(NormHeight * env.WorkAreaHeight));
+                    outRight = outLeft + w;
+                    outBottom = outTop + h;
+                    return;
+                }
+
+                if (Width > 0 && Height > 0 && ReferenceWorkWidth > 0 && ReferenceWorkHeight > 0)
+                {
+                    double sx = (double)env.WorkAreaWidth / ReferenceWorkWidth;
+                    double sy = (double)env.WorkAreaHeight / ReferenceWorkHeight;
+                    outLeft = env.WorkAreaLeft + (int)Math.Round((Left - ReferenceWorkLeft) * sx);
+                    outTop = env.WorkAreaTop + (int)Math.Round((Top - ReferenceWorkTop) * sy);
+                    int w = Math.Max(16, (int)Math.Round(Width * sx));
+                    int h = Math.Max(16, (int)Math.Round(Height * sy));
+                    outRight = outLeft + w;
+                    outBottom = outTop + h;
+                    return;
+                }
+            }
+
+            outLeft = Left;
+            outTop = Top;
+            outRight = Left + Width;
+            outBottom = Top + Height;
+        }
+
         public bool Intersects(int rectLeft, int rectTop, int rectRight, int rectBottom)
         {
             if (!Enabled || Width <= 0 || Height <= 0) return false;
             return rectLeft < Right && rectRight > Left && rectTop < Bottom && rectBottom > Top;
+        }
+
+        public bool Intersects(int rectLeft, int rectTop, int rectRight, int rectBottom, DesktopEnvironmentInfo env, bool adaptiveScaling)
+        {
+            if (!Enabled || !HasValidGeometry()) return false;
+            int l, t, r, b;
+            GetAdaptedBounds(env, adaptiveScaling, out l, out t, out r, out b);
+            return rectLeft < r && rectRight > l && rectTop < b && rectBottom > t;
         }
     }
     public enum DesktopSortMode
@@ -128,6 +256,9 @@ namespace DesktopRightAlign.Models
         public bool AutoDisableNativeAutoArrange { get; set; }
 
         [DataMember]
+        public bool AdaptiveDpiScaling { get; set; }
+
+        [DataMember]
         public int DebounceMilliseconds { get; set; }
 
         [DataMember]
@@ -176,6 +307,7 @@ namespace DesktopRightAlign.Models
             CustomHorizontalSpacing = 96;
             CustomVerticalSpacing = 96;
             AutoDisableNativeAutoArrange = true;
+            AdaptiveDpiScaling = true;
             DebounceMilliseconds = 450;
             StartWithWindows = false;
             StartMinimizedToTray = false;
@@ -186,6 +318,12 @@ namespace DesktopRightAlign.Models
             LanguageCode = "auto";
             ExclusionZonesEnabled = true;
             ExclusionZones = new List<ExclusionZone>();
+        }
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            AdaptiveDpiScaling = true;
         }
 
         public static string SettingsDirectory

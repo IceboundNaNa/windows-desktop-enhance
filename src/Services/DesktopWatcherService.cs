@@ -21,10 +21,17 @@ namespace DesktopRightAlign.Services
         private bool _layoutGuardActive;
         private bool _disposed;
         private IntPtr _lastKnownListViewHwnd = IntPtr.Zero;
+        private uint _lastKnownDpiX;
+        private int _lastKnownSpacingX;
+        private int _lastKnownSpacingY;
+        private int _lastKnownWorkW;
+        private int _lastKnownWorkH;
+        private string _lastKnownAspectRatioKey;
         private bool _pendingDisplayReset;
 
         public event Action<string> ArrangeTriggered;
         public event Action<string> LayoutGuardTriggered;
+        public event Action<DesktopEnvironmentInfo> EnvironmentRatioChanged;
 
         public DesktopWatcherService()
         {
@@ -111,6 +118,11 @@ namespace DesktopRightAlign.Services
         }
 
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            ScheduleDebounce(true);
+        }
+
+        public void NotifyDisplayOrDpiChanged()
         {
             ScheduleDebounce(true);
         }
@@ -217,20 +229,44 @@ namespace DesktopRightAlign.Services
                     _lastKnownListViewHwnd = env.ListViewHwnd;
                 }
 
+                bool ratioChanged = !string.IsNullOrEmpty(_lastKnownAspectRatioKey) &&
+                    !string.Equals(env.AspectRatioKey, _lastKnownAspectRatioKey, StringComparison.OrdinalIgnoreCase);
+
+                bool dpiOrWorkAreaChanged =
+                    ratioChanged ||
+                    (_lastKnownDpiX != 0 && env.DpiX != _lastKnownDpiX) ||
+                    (_lastKnownSpacingX != 0 && (env.SpacingX != _lastKnownSpacingX || env.SpacingY != _lastKnownSpacingY)) ||
+                    (_lastKnownWorkW != 0 && (env.WorkAreaWidth != _lastKnownWorkW || env.WorkAreaHeight != _lastKnownWorkH));
+
+                _lastKnownDpiX = env.DpiX;
+                _lastKnownSpacingX = env.SpacingX;
+                _lastKnownSpacingY = env.SpacingY;
+                _lastKnownWorkW = env.WorkAreaWidth;
+                _lastKnownWorkH = env.WorkAreaHeight;
+                _lastKnownAspectRatioKey = env.AspectRatioKey;
+
+                if (ratioChanged)
+                {
+                    Action<DesktopEnvironmentInfo> ratioHandler = EnvironmentRatioChanged;
+                    if (ratioHandler != null) ratioHandler(env);
+                }
+
                 // Mode 1: Auto Right-Align Takeover Mode (takes over FWF_AUTOARRANGE and prevents system conflicts)
                 if (autoArrange)
                 {
                     bool nativeAutoOn = false;
-                    if (explorerRestarted || manager.NeedsRightAlignTakeover(settings, 40, out nativeAutoOn))
+                    if (explorerRestarted || dpiOrWorkAreaChanged || manager.NeedsRightAlignTakeover(settings, 40, out nativeAutoOn))
                     {
                         Action<string> handler = ArrangeTriggered;
                         if (handler != null)
                         {
                             string reason = explorerRestarted
-                                ? "检测到资源管理器重启，重新接管并靠右排列"
-                                : (nativeAutoOn
-                                    ? "检测到系统开启原生自动排列，已自动接管并靠右排列"
-                                    : "检测到桌面图标偏移，已自动靠右对齐");
+                                ? "检测到资源管理器重启，重新接管并排列"
+                                : (dpiOrWorkAreaChanged
+                                    ? "检测到显示器 DPI 或工作区变化，自动重新适配排列"
+                                    : (nativeAutoOn
+                                        ? "检测到系统开启原生自动排列，已自动接管并排列"
+                                        : "检测到桌面图标偏移，已自动重新对齐"));
                             handler(reason);
                         }
                     }
@@ -240,14 +276,16 @@ namespace DesktopRightAlign.Services
                 // Mode 2: Saved Layout Guard Mode (only when Auto Right-Align is off)
                 if (guardEnabled && manager.HasBackup())
                 {
-                    if (explorerRestarted || env.NativeAutoArrange || manager.HasDriftedFromSavedLayout(48))
+                    if (explorerRestarted || dpiOrWorkAreaChanged || env.NativeAutoArrange || manager.HasDriftedFromSavedLayout(48, settings.AdaptiveDpiScaling))
                     {
                         Action<string> handler = LayoutGuardTriggered;
                         if (handler != null)
                         {
                             handler(explorerRestarted
                                 ? "检测到资源管理器重启，自动还原已保存的桌面布局"
-                                : "检测到系统重置桌面图标位置，自动还原已保存的布局");
+                                : (dpiOrWorkAreaChanged
+                                    ? "检测到显示器 DPI 或分辨率变化，自动适配还原桌面布局"
+                                    : "检测到系统重置桌面图标位置，自动还原已保存的布局"));
                         }
                     }
                 }

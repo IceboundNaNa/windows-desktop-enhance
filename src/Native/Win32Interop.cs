@@ -19,6 +19,14 @@ namespace DesktopRightAlign.Native
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
+        public const int WM_SETTINGCHANGE = 0x001A;
+        public const int WM_DPICHANGED = 0x02E0;
+        public const uint SWP_NOZORDER = 0x0004;
+        public const uint SWP_NOACTIVATE = 0x0010;
+        private const int MDT_EFFECTIVE_DPI = 0;
+        private const int LOGPIXELSX = 88;
+        private const int LOGPIXELSY = 90;
+
         [StructLayout(LayoutKind.Sequential)]
         public struct MONITORINFO
         {
@@ -64,6 +72,89 @@ namespace DesktopRightAlign.Native
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        public static void GetDesktopDpi(IntPtr desktopHwnd, out uint dpiX, out uint dpiY)
+        {
+            dpiX = 96;
+            dpiY = 96;
+
+            try
+            {
+                IntPtr hMonitor = MonitorFromWindow(desktopHwnd, MONITOR_DEFAULTTOPRIMARY);
+                if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, out dpiX, out dpiY) == 0 && dpiX > 0 && dpiY > 0)
+                {
+                    return;
+                }
+            }
+            catch
+            {
+            }
+
+            if (desktopHwnd != IntPtr.Zero)
+            {
+                try
+                {
+                    uint winDpi = GetDpiForWindow(desktopHwnd);
+                    if (winDpi > 0)
+                    {
+                        dpiX = winDpi;
+                        dpiY = winDpi;
+                        return;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            IntPtr hdc = IntPtr.Zero;
+            try
+            {
+                hdc = GetDC(IntPtr.Zero);
+                if (hdc != IntPtr.Zero)
+                {
+                    int x = GetDeviceCaps(hdc, LOGPIXELSX);
+                    int y = GetDeviceCaps(hdc, LOGPIXELSY);
+                    if (x > 0) dpiX = (uint)x;
+                    if (y > 0) dpiY = (uint)y;
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                if (hdc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdc);
+            }
+        }
+
+        public static void GetWindowDpi(IntPtr hwnd, out double scaleX, out double scaleY)
+        {
+            uint dpiX;
+            uint dpiY;
+            GetDesktopDpi(hwnd, out dpiX, out dpiY);
+            scaleX = dpiX > 0 ? dpiX / 96.0 : 1.0;
+            scaleY = dpiY > 0 ? dpiY / 96.0 : 1.0;
+        }
+
         public static bool IsMouseButtonDown()
         {
             // VK_LBUTTON = 0x01, VK_RBUTTON = 0x02
@@ -71,6 +162,14 @@ namespace DesktopRightAlign.Native
         }
 
         public static RECT GetPrimaryDesktopWorkArea(IntPtr desktopListViewHwnd)
+        {
+            RECT rcMonitor;
+            RECT rcWork;
+            GetPrimaryDesktopMonitorInfo(desktopListViewHwnd, out rcMonitor, out rcWork);
+            return rcWork;
+        }
+
+        public static void GetPrimaryDesktopMonitorInfo(IntPtr desktopListViewHwnd, out RECT rcMonitor, out RECT rcWork)
         {
             if (desktopListViewHwnd != IntPtr.Zero)
             {
@@ -81,14 +180,16 @@ namespace DesktopRightAlign.Native
                     mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
                     if (GetMonitorInfo(hMonitor, ref mi))
                     {
-                        return mi.rcWork;
+                        rcMonitor = mi.rcMonitor;
+                        rcWork = mi.rcWork;
+                        return;
                     }
                 }
             }
 
-            RECT workArea = new RECT();
-            SystemParametersInfo(SPI_GETWORKAREA, 0, ref workArea, 0);
-            return workArea;
+            rcWork = new RECT();
+            SystemParametersInfo(SPI_GETWORKAREA, 0, ref rcWork, 0);
+            rcMonitor = rcWork;
         }
 
         public static string StrRetToString(ref STRRET strret, IntPtr pidl)

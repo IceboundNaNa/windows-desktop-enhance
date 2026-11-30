@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using DesktopRightAlign.Models;
+using DesktopRightAlign.Native;
 using DesktopRightAlign.Services;
 
 namespace DesktopRightAlign
@@ -35,17 +37,34 @@ namespace DesktopRightAlign
             OverlayHintText.Text = _editingZone != null
                 ? LocalizationService.F("OverlayEditHint", _editingZone.Name)
                 : LocalizationService.T("OverlayHint");
-            PresentationSource source = PresentationSource.FromVisual(this);
-            if (source != null && source.CompositionTarget != null)
-            {
-                _dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
-                _dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
-            }
 
-            Left = _env.WorkAreaLeft / _dpiScaleX;
-            Top = _env.WorkAreaTop / _dpiScaleY;
-            Width = _env.WorkAreaWidth / _dpiScaleX;
-            Height = _env.WorkAreaHeight / _dpiScaleY;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                Win32Interop.SetWindowPos(
+                    hwnd,
+                    IntPtr.Zero,
+                    _env.WorkAreaLeft,
+                    _env.WorkAreaTop,
+                    _env.WorkAreaWidth,
+                    _env.WorkAreaHeight,
+                    Win32Interop.SWP_NOZORDER);
+                Win32Interop.GetWindowDpi(hwnd, out _dpiScaleX, out _dpiScaleY);
+            }
+            else
+            {
+                PresentationSource source = PresentationSource.FromVisual(this);
+                if (source != null && source.CompositionTarget != null)
+                {
+                    _dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
+                    _dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
+                }
+
+                Left = _env.WorkAreaLeft / _dpiScaleX;
+                Top = _env.WorkAreaTop / _dpiScaleY;
+                Width = _env.WorkAreaWidth / _dpiScaleX;
+                Height = _env.WorkAreaHeight / _dpiScaleY;
+            }
 
             RenderExistingZones();
             Focus();
@@ -56,12 +75,14 @@ namespace DesktopRightAlign
             for (int i = 0; i < _existingZones.Count; i++)
             {
                 ExclusionZone zone = _existingZones[i];
-                if (zone == null || !zone.Enabled || zone.Width <= 0 || zone.Height <= 0) continue;
+                if (zone == null || !zone.Enabled || !zone.HasValidGeometry() || !zone.MatchesEnvironment(_env)) continue;
 
-                double x = (zone.Left - _env.WorkAreaLeft) / _dpiScaleX;
-                double y = (zone.Top - _env.WorkAreaTop) / _dpiScaleY;
-                double w = zone.Width / _dpiScaleX;
-                double h = zone.Height / _dpiScaleY;
+                int zl, zt, zr, zb;
+                zone.GetAdaptedBounds(_env, true, out zl, out zt, out zr, out zb);
+                double x = (zl - _env.WorkAreaLeft) / _dpiScaleX;
+                double y = (zt - _env.WorkAreaTop) / _dpiScaleY;
+                double w = (zr - zl) / _dpiScaleX;
+                double h = (zb - zt) / _dpiScaleY;
 
                 bool isEditingTarget = _editingZone != null && string.Equals(zone.Id, _editingZone.Id, StringComparison.OrdinalIgnoreCase);
                 Border b = new Border
@@ -165,8 +186,17 @@ namespace DesktopRightAlign
                 Top = _env.WorkAreaTop + (int)Math.Round(y * _dpiScaleY),
                 Width = physW,
                 Height = physH,
+                AspectRatioKey = _env.AspectRatioKey,
+                AspectRatioValue = _env.AspectRatioValue,
+                ReferenceMonitorWidth = _env.MonitorWidth,
+                ReferenceMonitorHeight = _env.MonitorHeight,
+                ReferenceWorkLeft = _env.WorkAreaLeft,
+                ReferenceWorkTop = _env.WorkAreaTop,
+                ReferenceWorkWidth = _env.WorkAreaWidth,
+                ReferenceWorkHeight = _env.WorkAreaHeight,
                 Enabled = _editingZone != null ? _editingZone.Enabled : true
             };
+            SelectedZone.SyncNormalizedFromPixels();
 
             DialogResult = true;
             Close();

@@ -22,6 +22,7 @@ namespace DesktopRightAlign
         private bool _isExiting;
         private List<DesktopIconInfo> _cachedIcons = new List<DesktopIconInfo>();
         private DesktopEnvironmentInfo _cachedEnv;
+        private string _selectedRatioKey;
 
         public MainWindow(AppSettings settings, bool launchedMinimized)
         {
@@ -34,6 +35,7 @@ namespace DesktopRightAlign
 
             _watcherService.ArrangeTriggered += OnWatcherArrangeTriggered;
             _watcherService.LayoutGuardTriggered += OnWatcherLayoutGuardTriggered;
+            _watcherService.EnvironmentRatioChanged += OnWatcherEnvironmentRatioChanged;
 
             _trayService.ShowWindowRequested += ShowAndActivate;
             _trayService.ArrangeNowRequested += delegate { Dispatcher.BeginInvoke(new Action(ExecuteArrangeNow)); };
@@ -47,6 +49,7 @@ namespace DesktopRightAlign
             _trayService.ExitRequested += ExecuteExit;
 
             SourceInitialized += OnSourceInitialized;
+            Loaded += delegate { AdaptWindowSizeToWorkArea(); };
             Closing += OnWindowClosing;
 
             // Registry Run key is the single source of truth shared with the installer
@@ -64,6 +67,8 @@ namespace DesktopRightAlign
             _watcherService.Configure(_settings);
             _trayService.SyncState(_settings);
             RefreshDesktopPreviewAndDiagnostics();
+            MigrateLegacyExclusionZones();
+            RefreshExclusionZonesList();
             UpdateSavedLayoutStatus();
             SetStatus(LocalizationService.T("Ready"));
 
@@ -83,6 +88,80 @@ namespace DesktopRightAlign
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             ApplyWindowDarkChrome();
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                HwndSource source = HwndSource.FromHwnd(hwnd);
+                if (source != null)
+                {
+                    source.AddHook(WndProcHook);
+                }
+            }
+        }
+
+        private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == Win32Interop.WM_DPICHANGED)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    AdaptWindowSizeToWorkArea();
+                    UpdateWindowCornerClip();
+                    RefreshDesktopPreviewAndDiagnostics();
+                    _watcherService.NotifyDisplayOrDpiChanged();
+                }));
+            }
+            else if (msg == Win32Interop.WM_SETTINGCHANGE)
+            {
+                int spi = wParam.ToInt32();
+                if (spi == (int)Win32Interop.SPI_GETWORKAREA || spi == 0x002F /* SPI_SETWORKAREA */ || spi == 0)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AdaptWindowSizeToWorkArea();
+                        RefreshDesktopPreviewAndDiagnostics();
+                        _watcherService.NotifyDisplayOrDpiChanged();
+                    }));
+                }
+            }
+            return IntPtr.Zero;
+        }
+
+        private void AdaptWindowSizeToWorkArea()
+        {
+            try
+            {
+                Rect work = SystemParameters.WorkArea;
+                if (work.Width <= 0 || work.Height <= 0) return;
+
+                double maxW = Math.Max(480, work.Width - 16);
+                double maxH = Math.Max(420, work.Height - 16);
+
+                MinWidth = Math.Min(840, maxW);
+                MinHeight = Math.Min(580, maxH);
+
+                if (Width > maxW) Width = maxW;
+                if (Height > maxH) Height = maxH;
+
+                if (Left < work.Left) Left = work.Left;
+                if (Top < work.Top) Top = work.Top;
+                if (Left + Width > work.Right) Left = Math.Max(work.Left, work.Right - Width);
+                if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
+            }
+            catch
+            {
+            }
+        }
+
+        private void UpdateWindowCornerClip()
+        {
+            if (WindowContentGrid.ActualWidth > 0 && WindowContentGrid.ActualHeight > 0)
+            {
+                WindowContentGrid.Clip = new RectangleGeometry(
+                    new Rect(0, 0, WindowContentGrid.ActualWidth, WindowContentGrid.ActualHeight),
+                    15,
+                    15);
+            }
         }
 
         private void ApplyWindowDarkChrome()
@@ -159,6 +238,7 @@ namespace DesktopRightAlign
             LblZoneTitle.Text = LocalizationService.T("ZoneTitle");
             LblZoneSub.Text = LocalizationService.T("ZoneSub");
             LblBtnDrawZoneFull.Text = LocalizationService.T("BtnDrawZone");
+            BtnAddRatioZone.Content = LocalizationService.T("BtnAddRatioZone");
             BtnClearZones.Content = LocalizationService.T("BtnClearZones");
 
             LblGridTitle.Text = LocalizationService.T("GridTitle");
@@ -176,6 +256,8 @@ namespace DesktopRightAlign
             LblCustomSpaceYTitle.Text = LocalizationService.T("CustomSpaceY");
             LblAutoDisableTitle.Text = LocalizationService.T("AutoDisableTitle");
             LblAutoDisableSub.Text = LocalizationService.T("AutoDisableSub");
+            LblAdaptiveDpiTitle.Text = LocalizationService.T("AdaptiveDpiTitle");
+            LblAdaptiveDpiSub.Text = LocalizationService.T("AdaptiveDpiSub");
             LblDebounceTitle.Text = LocalizationService.T("DebounceLabel");
 
             // Page 3: Settings
@@ -218,9 +300,9 @@ namespace DesktopRightAlign
                 }
                 else if (_settings.RestoreLayoutOnStartup && _iconManager.HasBackup())
                 {
-                    if (_iconManager.HasDriftedFromSavedLayout(32))
+                    if (_iconManager.HasDriftedFromSavedLayout(32, _settings.AdaptiveDpiScaling))
                     {
-                        int restored = _iconManager.RestoreBackupLayout();
+                        int restored = _iconManager.RestoreBackupLayout(_settings.AdaptiveDpiScaling);
                         SetStatus(LocalizationService.F("MsgRestored", restored));
                         RefreshDesktopPreviewAndDiagnostics();
                     }
@@ -263,6 +345,7 @@ namespace DesktopRightAlign
             SldSpaceX.Value = _settings.CustomHorizontalSpacing;
             SldSpaceY.Value = _settings.CustomVerticalSpacing;
             ChkAutoDisableNative.IsChecked = _settings.AutoDisableNativeAutoArrange;
+            ChkAdaptiveDpi.IsChecked = _settings.AdaptiveDpiScaling;
             SldDebounce.Value = _settings.DebounceMilliseconds;
             ChkExclusionEnabled.IsChecked = _settings.ExclusionZonesEnabled;
 
@@ -366,29 +449,43 @@ namespace DesktopRightAlign
                 _cachedIcons = _iconManager.GetDesktopIconsWithPreview(_settings, out env);
                 _cachedEnv = env;
 
-                PreviewMetaText.Text = LocalizationService.F(
-                    "PreviewMeta",
-                    env.IconCount,
-                    env.WorkAreaWidth,
-                    env.WorkAreaHeight,
-                    GetSortModeLabel(_settings.SortMode),
-                    _settings.SortAscending ? LocalizationService.T("SortAsc") : LocalizationService.T("SortDesc"));
+                PreviewMetaText.Text = string.Format(
+                    "{0} · {1} ({2}×{3}) · DPI {4}%",
+                    LocalizationService.F(
+                        "PreviewMeta",
+                        env.IconCount,
+                        env.WorkAreaWidth,
+                        env.WorkAreaHeight,
+                        GetSortModeLabel(_settings.SortMode),
+                        _settings.SortAscending ? LocalizationService.T("SortAsc") : LocalizationService.T("SortDesc")),
+                    env.AspectRatioKey,
+                    env.MonitorWidth,
+                    env.MonitorHeight,
+                    env.ScalePercent);
 
                 DiagnosticsTextBox.Text = string.Format(
                     "SHELLDLL_DefView HWND : 0x{0:X}\r\n" +
                     "SysListView32 HWND    : 0x{1:X}\r\n" +
-                    "Primary WorkArea      : ({2}, {3}) - {4} x {5}\r\n" +
-                    "IFolderView Spacing   : {6} x {7} px\r\n" +
-                    "FWF_AUTOARRANGE       : {8}\r\n" +
-                    "FWF_SNAPTOGRID        : {9}\r\n" +
-                    "Desktop Icon Count    : {10}\r\n" +
-                    "Settings Path         : {11}",
+                    "Monitor Resolution    : {2} x {3} ({4})\r\n" +
+                    "Primary WorkArea      : ({5}, {6}) - {7} x {8}\r\n" +
+                    "Monitor DPI           : {9} x {10} ({11}%)\r\n" +
+                    "IFolderView Spacing   : {12} x {13} px\r\n" +
+                    "FWF_AUTOARRANGE       : {14}\r\n" +
+                    "FWF_SNAPTOGRID        : {15}\r\n" +
+                    "Desktop Icon Count    : {16}\r\n" +
+                    "Settings Path         : {17}",
                     env.DefViewHwnd.ToInt64(),
                     env.ListViewHwnd.ToInt64(),
+                    env.MonitorWidth,
+                    env.MonitorHeight,
+                    env.AspectRatioKey,
                     env.WorkAreaLeft,
                     env.WorkAreaTop,
                     env.WorkAreaWidth,
                     env.WorkAreaHeight,
+                    env.DpiX,
+                    env.DpiY,
+                    env.ScalePercent,
                     env.SpacingX,
                     env.SpacingY,
                     env.NativeAutoArrange ? "Enabled" : "Disabled",
@@ -397,6 +494,7 @@ namespace DesktopRightAlign
                     AppSettings.SettingsFilePath);
 
                 RenderPreviewCanvas();
+                RefreshExclusionZonesList();
             }
             catch (Exception ex)
             {
@@ -420,10 +518,41 @@ namespace DesktopRightAlign
             double pad = 10;
             double availW = canvasW - pad * 2;
             double availH = canvasH - pad * 2;
-            double scale = Math.Min(availW / _cachedEnv.WorkAreaWidth, availH / _cachedEnv.WorkAreaHeight);
 
-            double screenW = _cachedEnv.WorkAreaWidth * scale;
-            double screenH = _cachedEnv.WorkAreaHeight * scale;
+            string currentRatioKey = _cachedEnv.AspectRatioKey ?? "16:9";
+            string viewRatioKey = string.IsNullOrEmpty(_selectedRatioKey) ? currentRatioKey : _selectedRatioKey;
+            bool isViewingCurrentRatio = IsSameRatioKey(viewRatioKey, currentRatioKey);
+
+            DesktopEnvironmentInfo previewEnv = _cachedEnv;
+            if (!isViewingCurrentRatio)
+            {
+                string normKey;
+                double ratioVal;
+                if (!AspectRatioHelper.TryParseKey(viewRatioKey, out normKey, out ratioVal))
+                {
+                    ratioVal = 16.0 / 9.0;
+                }
+                int synthH = 1000;
+                int synthW = Math.Max(200, (int)Math.Round(synthH * ratioVal));
+                previewEnv = new DesktopEnvironmentInfo
+                {
+                    MonitorWidth = synthW,
+                    MonitorHeight = synthH,
+                    AspectRatioKey = viewRatioKey,
+                    AspectRatioValue = ratioVal,
+                    WorkAreaLeft = 0,
+                    WorkAreaTop = 0,
+                    WorkAreaWidth = synthW,
+                    WorkAreaHeight = synthH,
+                    DpiX = 96,
+                    DpiY = 96
+                };
+            }
+
+            double scale = Math.Min(availW / previewEnv.WorkAreaWidth, availH / previewEnv.WorkAreaHeight);
+
+            double screenW = previewEnv.WorkAreaWidth * scale;
+            double screenH = previewEnv.WorkAreaHeight * scale;
             double offsetX = (canvasW - screenW) / 2.0;
             double offsetY = (canvasH - screenH) / 2.0;
 
@@ -440,18 +569,23 @@ namespace DesktopRightAlign
             Canvas.SetTop(screenFrame, offsetY);
             DesktopPreviewCanvas.Children.Add(screenFrame);
 
-            // Render Exclusion Zones
+            // Render Exclusion Zones for the selected ratio
             if (_settings.ExclusionZonesEnabled && _settings.ExclusionZones != null)
             {
                 for (int z = 0; z < _settings.ExclusionZones.Count; z++)
                 {
                     ExclusionZone zone = _settings.ExclusionZones[z];
-                    if (zone == null || !zone.Enabled || zone.Width <= 0 || zone.Height <= 0) continue;
+                    if (zone == null || !zone.Enabled || !zone.HasValidGeometry() || !zone.MatchesEnvironment(previewEnv)) continue;
 
-                    double zx = offsetX + (zone.Left - _cachedEnv.WorkAreaLeft) * scale;
-                    double zy = offsetY + (zone.Top - _cachedEnv.WorkAreaTop) * scale;
-                    double zw = Math.Max(6, zone.Width * scale);
-                    double zh = Math.Max(6, zone.Height * scale);
+                    int zl, zt, zr, zb;
+                    zone.GetAdaptedBounds(previewEnv, _settings.AdaptiveDpiScaling, out zl, out zt, out zr, out zb);
+                    int zwPx = zr - zl;
+                    int zhPx = zb - zt;
+
+                    double zx = offsetX + (zl - previewEnv.WorkAreaLeft) * scale;
+                    double zy = offsetY + (zt - previewEnv.WorkAreaTop) * scale;
+                    double zw = Math.Max(6, zwPx * scale);
+                    double zh = Math.Max(6, zhPx * scale);
 
                     Border zoneBox = new Border
                     {
@@ -461,7 +595,7 @@ namespace DesktopRightAlign
                         BorderBrush = new SolidColorBrush(Color.FromArgb(190, 255, 95, 95)),
                         BorderThickness = new Thickness(1),
                         CornerRadius = new CornerRadius(2),
-                        ToolTip = string.Format("{0}\n({1}, {2}) · {3}×{4} px", zone.Name, zone.Left, zone.Top, zone.Width, zone.Height),
+                        ToolTip = string.Format("{0} [{1}]\n({2}, {3}) · {4}×{5} px", zone.Name, viewRatioKey, zl, zt, zwPx, zhPx),
                         Child = zw >= 44 && zh >= 18
                             ? new TextBlock
                             {
@@ -479,6 +613,21 @@ namespace DesktopRightAlign
                 }
             }
 
+            if (!isViewingCurrentRatio)
+            {
+                TextBlock badge = new TextBlock
+                {
+                    Text = viewRatioKey,
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(badge, offsetX + 8);
+                Canvas.SetTop(badge, offsetY + 6);
+                DesktopPreviewCanvas.Children.Add(badge);
+                return;
+            }
+
             bool showTarget = RadPreviewTarget.IsChecked == true;
             SolidColorBrush accentSolid = (SolidColorBrush)FindResource("AccentBrush");
             Color accentColor = accentSolid.Color;
@@ -486,8 +635,10 @@ namespace DesktopRightAlign
             Brush fileTileBrush = new SolidColorBrush(Color.FromArgb(85, accentColor.R, accentColor.G, accentColor.B));
             Brush tileBorderBrush = new SolidColorBrush(Color.FromArgb(110, accentColor.R, accentColor.G, accentColor.B));
 
-            double stepX = (_settings.UseNativeGridSpacing ? _cachedEnv.SpacingX : _settings.CustomHorizontalSpacing) * scale;
-            double stepY = (_settings.UseNativeGridSpacing ? _cachedEnv.SpacingY : _settings.CustomVerticalSpacing) * scale;
+            double customX = _settings.AdaptiveDpiScaling ? _settings.CustomHorizontalSpacing * _cachedEnv.DpiScaleX : _settings.CustomHorizontalSpacing;
+            double customY = _settings.AdaptiveDpiScaling ? _settings.CustomVerticalSpacing * _cachedEnv.DpiScaleY : _settings.CustomVerticalSpacing;
+            double stepX = (_settings.UseNativeGridSpacing ? _cachedEnv.SpacingX : customX) * scale;
+            double stepY = (_settings.UseNativeGridSpacing ? _cachedEnv.SpacingY : customY) * scale;
             double tileW = Math.Max(6, stepX * 0.72);
             double tileH = Math.Max(6, stepY * 0.72);
 
@@ -559,7 +710,7 @@ namespace DesktopRightAlign
         {
             try
             {
-                int count = _iconManager.RestoreBackupLayout();
+                int count = _iconManager.RestoreBackupLayout(_settings.AdaptiveDpiScaling);
                 if (count > 0)
                 {
                     SetStatus(LocalizationService.F("MsgRestored", count));
@@ -603,7 +754,7 @@ namespace DesktopRightAlign
             {
                 try
                 {
-                    int restored = _iconManager.RestoreBackupLayout();
+                    int restored = _iconManager.RestoreBackupLayout(_settings.AdaptiveDpiScaling);
                     if (restored > 0)
                     {
                         SetStatus(LocalizationService.F("MsgRestored", restored));
@@ -613,6 +764,17 @@ namespace DesktopRightAlign
                 catch
                 {
                 }
+            }));
+        }
+
+        private void OnWatcherEnvironmentRatioChanged(DesktopEnvironmentInfo newEnv)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                _cachedEnv = newEnv;
+                _selectedRatioKey = newEnv.AspectRatioKey;
+                SetStatus(LocalizationService.F("MsgRatioSwitched", newEnv.AspectRatioKey, newEnv.MonitorWidth, newEnv.MonitorHeight));
+                RefreshDesktopPreviewAndDiagnostics();
             }));
         }
 
@@ -755,13 +917,7 @@ namespace DesktopRightAlign
 
         private void WindowContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (WindowContentGrid.ActualWidth > 0 && WindowContentGrid.ActualHeight > 0)
-            {
-                WindowContentGrid.Clip = new RectangleGeometry(
-                    new Rect(0, 0, WindowContentGrid.ActualWidth, WindowContentGrid.ActualHeight),
-                    15,
-                    15);
-            }
+            UpdateWindowCornerClip();
         }
 
         private void NavItem_Checked(object sender, RoutedEventArgs e)
@@ -905,6 +1061,7 @@ namespace DesktopRightAlign
                 : VerticalFlowDirection.TopToBottom;
             _settings.UseNativeGridSpacing = ChkNativeSpacing.IsChecked == true;
             _settings.AutoDisableNativeAutoArrange = ChkAutoDisableNative.IsChecked == true;
+            _settings.AdaptiveDpiScaling = ChkAdaptiveDpi.IsChecked == true;
             _settings.ExclusionZonesEnabled = ChkExclusionEnabled.IsChecked == true;
 
             _settings.Save();
@@ -917,15 +1074,202 @@ namespace DesktopRightAlign
             else RefreshDesktopPreviewAndDiagnostics();
         }
 
+        private void MigrateLegacyExclusionZones()
+        {
+            if (_settings.ExclusionZones == null || _settings.ExclusionZones.Count == 0) return;
+            bool changed = false;
+            for (int i = 0; i < _settings.ExclusionZones.Count; i++)
+            {
+                ExclusionZone z = _settings.ExclusionZones[i];
+                if (z == null) continue;
+                if (string.IsNullOrEmpty(z.AspectRatioKey) || z.AspectRatioValue <= 0)
+                {
+                    double rv;
+                    if (z.ReferenceMonitorWidth > 0 && z.ReferenceMonitorHeight > 0)
+                    {
+                        z.AspectRatioKey = AspectRatioHelper.NormalizeKey(z.ReferenceMonitorWidth, z.ReferenceMonitorHeight, out rv);
+                        z.AspectRatioValue = rv;
+                    }
+                    else if (_cachedEnv != null)
+                    {
+                        z.AspectRatioKey = _cachedEnv.AspectRatioKey;
+                        z.AspectRatioValue = _cachedEnv.AspectRatioValue;
+                        if (z.ReferenceWorkWidth <= 0)
+                        {
+                            z.ReferenceWorkLeft = _cachedEnv.WorkAreaLeft;
+                            z.ReferenceWorkTop = _cachedEnv.WorkAreaTop;
+                            z.ReferenceWorkWidth = _cachedEnv.WorkAreaWidth;
+                            z.ReferenceWorkHeight = _cachedEnv.WorkAreaHeight;
+                        }
+                    }
+                    changed = true;
+                }
+                if (z.NormWidth <= 0 || z.NormHeight <= 0)
+                {
+                    z.SyncNormalizedFromPixels();
+                    changed = true;
+                }
+            }
+            if (changed) _settings.Save();
+        }
+
+        private static bool IsSameRatioKey(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            string na, nb;
+            double va, vb;
+            if (AspectRatioHelper.TryParseKey(a, out na, out va) && AspectRatioHelper.TryParseKey(b, out nb, out vb))
+            {
+                return AspectRatioHelper.AreSame(va, vb);
+            }
+            return false;
+        }
+
+        private static string GetZoneRatioKey(ExclusionZone zone, string fallbackRatioKey)
+        {
+            if (zone != null && !string.IsNullOrEmpty(zone.AspectRatioKey)) return zone.AspectRatioKey;
+            return string.IsNullOrEmpty(fallbackRatioKey) ? "16:9" : fallbackRatioKey;
+        }
+
         private void RefreshExclusionZonesList()
         {
-            if (ExclusionZonesListPanel == null) return;
+            if (ExclusionZonesListPanel == null || RatioTabsPanel == null) return;
             ExclusionZonesListPanel.Children.Clear();
+            RatioTabsPanel.Children.Clear();
 
-            List<ExclusionZone> zones = _settings.ExclusionZones;
-            BtnClearZones.IsEnabled = zones != null && zones.Count > 0;
+            string currentRatio = (_cachedEnv != null && !string.IsNullOrEmpty(_cachedEnv.AspectRatioKey))
+                ? _cachedEnv.AspectRatioKey
+                : "16:9";
+            if (string.IsNullOrEmpty(_selectedRatioKey))
+            {
+                _selectedRatioKey = currentRatio;
+            }
 
-            if (zones == null || zones.Count == 0)
+            List<ExclusionZone> allZones = _settings.ExclusionZones ?? new List<ExclusionZone>();
+
+            // Collect ordered distinct ratios: current screen ratio first, then any other configured ratios
+            List<string> ratioKeys = new List<string> { currentRatio };
+            Dictionary<string, int> ratioCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            ratioCounts[currentRatio] = 0;
+
+            for (int i = 0; i < allZones.Count; i++)
+            {
+                ExclusionZone z = allZones[i];
+                if (z == null || !z.HasValidGeometry()) continue;
+                string rk = GetZoneRatioKey(z, currentRatio);
+                string matchedKey = null;
+                for (int k = 0; k < ratioKeys.Count; k++)
+                {
+                    if (IsSameRatioKey(ratioKeys[k], rk))
+                    {
+                        matchedKey = ratioKeys[k];
+                        break;
+                    }
+                }
+                if (matchedKey == null)
+                {
+                    ratioKeys.Add(rk);
+                    ratioCounts[rk] = 1;
+                }
+                else
+                {
+                    ratioCounts[matchedKey] = ratioCounts[matchedKey] + 1;
+                }
+            }
+
+            // Ensure _selectedRatioKey exists in ratioKeys
+            bool selectedExists = false;
+            for (int k = 0; k < ratioKeys.Count; k++)
+            {
+                if (IsSameRatioKey(ratioKeys[k], _selectedRatioKey))
+                {
+                    _selectedRatioKey = ratioKeys[k];
+                    selectedExists = true;
+                    break;
+                }
+            }
+            if (!selectedExists) _selectedRatioKey = currentRatio;
+
+            // Build Ratio Selector Pills
+            for (int k = 0; k < ratioKeys.Count; k++)
+            {
+                string rk = ratioKeys[k];
+                bool isCur = IsSameRatioKey(rk, currentRatio);
+                int cnt = ratioCounts.ContainsKey(rk) ? ratioCounts[rk] : 0;
+                string label = isCur
+                    ? string.Format("{0} ({1})", LocalizationService.F("ZoneCurrentTag", rk), cnt)
+                    : string.Format("{0} ({1})", rk, cnt);
+
+                RadioButton pill = new RadioButton
+                {
+                    Content = label,
+                    GroupName = "ExclusionRatioTab",
+                    Style = (Style)FindResource("SegmentRadioStyle"),
+                    Padding = new Thickness(11, 4, 11, 4),
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 6, 4),
+                    IsChecked = IsSameRatioKey(rk, _selectedRatioKey)
+                };
+                string capturedRatio = rk;
+                pill.Checked += delegate
+                {
+                    if (!IsSameRatioKey(_selectedRatioKey, capturedRatio))
+                    {
+                        _selectedRatioKey = capturedRatio;
+                        RefreshExclusionZonesList();
+                        RenderPreviewCanvas();
+                    }
+                };
+                RatioTabsPanel.Children.Add(pill);
+            }
+
+            // Build Reminder Banner text
+            List<string> otherRatios = new List<string>();
+            for (int k = 0; k < ratioKeys.Count; k++)
+            {
+                if (!IsSameRatioKey(ratioKeys[k], currentRatio) && ratioCounts[ratioKeys[k]] > 0)
+                {
+                    otherRatios.Add(string.Format("{0}({1})", ratioKeys[k], ratioCounts[ratioKeys[k]]));
+                }
+            }
+            string othersSummary = string.Join(", ", otherRatios.ToArray());
+            int curCount = ratioCounts.ContainsKey(currentRatio) ? ratioCounts[currentRatio] : 0;
+            int monW = _cachedEnv != null ? _cachedEnv.MonitorWidth : 0;
+            int monH = _cachedEnv != null ? _cachedEnv.MonitorHeight : 0;
+
+            bool viewingCurrent = IsSameRatioKey(_selectedRatioKey, currentRatio);
+            if (!viewingCurrent)
+            {
+                LblZoneReminderText.Text = LocalizationService.F("ZoneReminderOffscreen", _selectedRatioKey, currentRatio);
+            }
+            else if (curCount == 0 && otherRatios.Count > 0)
+            {
+                LblZoneReminderText.Text = LocalizationService.F("ZoneReminderNoCurrent", currentRatio, monW, monH, othersSummary);
+            }
+            else if (otherRatios.Count > 0)
+            {
+                LblZoneReminderText.Text = LocalizationService.F("ZoneReminderWithOthers", currentRatio, monW, monH, othersSummary);
+            }
+            else
+            {
+                LblZoneReminderText.Text = LocalizationService.F("ZoneReminderSame", currentRatio, monW, monH);
+            }
+
+            // Filter zones belonging to _selectedRatioKey
+            List<ExclusionZone> filtered = new List<ExclusionZone>();
+            for (int i = 0; i < allZones.Count; i++)
+            {
+                ExclusionZone z = allZones[i];
+                if (z != null && z.HasValidGeometry() && IsSameRatioKey(GetZoneRatioKey(z, currentRatio), _selectedRatioKey))
+                {
+                    filtered.Add(z);
+                }
+            }
+
+            BtnClearZones.IsEnabled = filtered.Count > 0;
+
+            if (filtered.Count == 0)
             {
                 ExclusionZonesListPanel.Children.Add(new TextBlock
                 {
@@ -938,15 +1282,39 @@ namespace DesktopRightAlign
                 return;
             }
 
-            for (int i = 0; i < zones.Count; i++)
+            DesktopEnvironmentInfo displayEnv = _cachedEnv;
+            if (!viewingCurrent)
             {
-                ExclusionZone zone = zones[i];
+                string nk;
+                double rv;
+                if (!AspectRatioHelper.TryParseKey(_selectedRatioKey, out nk, out rv)) rv = 16.0 / 9.0;
+                int sh = 1000;
+                int sw = Math.Max(200, (int)Math.Round(sh * rv));
+                displayEnv = new DesktopEnvironmentInfo
+                {
+                    WorkAreaLeft = 0,
+                    WorkAreaTop = 0,
+                    WorkAreaWidth = sw,
+                    WorkAreaHeight = sh
+                };
+            }
+
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                ExclusionZone zone = filtered[i];
+                int zl, zt, zr, zb;
+                zone.GetAdaptedBounds(displayEnv, _settings.AdaptiveDpiScaling, out zl, out zt, out zr, out zb);
+                int zw = zr - zl;
+                int zh = zb - zt;
+                int pctW = displayEnv != null && displayEnv.WorkAreaWidth > 0 ? (int)Math.Round(zw * 100.0 / displayEnv.WorkAreaWidth) : (int)Math.Round(zone.NormWidth * 100.0);
+                int pctH = displayEnv != null && displayEnv.WorkAreaHeight > 0 ? (int)Math.Round(zh * 100.0 / displayEnv.WorkAreaHeight) : (int)Math.Round(zone.NormHeight * 100.0);
+
                 Border row = new Border
                 {
                     Background = (Brush)FindResource("ControlBgBrush"),
                     BorderBrush = (Brush)FindResource("BorderBrushSubtle"),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
+                    CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(12, 8, 12, 8),
                     Margin = new Thickness(0, 0, 0, 6)
                 };
@@ -961,7 +1329,7 @@ namespace DesktopRightAlign
                 info.Children.Add(new TextBlock { Text = zone.Name, FontSize = 13, FontWeight = FontWeights.SemiBold });
                 info.Children.Add(new TextBlock
                 {
-                    Text = LocalizationService.F("ZoneCoords", zone.Left, zone.Top, zone.Width, zone.Height),
+                    Text = LocalizationService.F("ZoneCoordsPct", GetZoneRatioKey(zone, currentRatio), zl, zt, zw, zh, pctW, pctH),
                     FontSize = 11.5,
                     Foreground = (Brush)FindResource("TextSecondaryBrush"),
                     Margin = new Thickness(0, 2, 0, 0)
@@ -1050,30 +1418,47 @@ namespace DesktopRightAlign
                 try { env = _iconManager.GetEnvironmentInfo(); } catch { return; }
             }
 
-            Hide();
-            try
+            // If zone belongs to the currently active monitor ratio, allow live desktop overlay editing
+            if (target.MatchesEnvironment(env))
             {
-                ZoneSelectorWindow selector = new ZoneSelectorWindow(env, _settings.ExclusionZones, target);
-                bool? ok = selector.ShowDialog();
-                if (ok == true && selector.SelectedZone != null)
+                Hide();
+                try
                 {
-                    target.Left = selector.SelectedZone.Left;
-                    target.Top = selector.SelectedZone.Top;
-                    target.Width = selector.SelectedZone.Width;
-                    target.Height = selector.SelectedZone.Height;
-                    _settings.Save();
+                    ZoneSelectorWindow selector = new ZoneSelectorWindow(env, _settings.ExclusionZones, target);
+                    bool? ok = selector.ShowDialog();
+                    if (ok == true && selector.SelectedZone != null)
+                    {
+                        target.Left = selector.SelectedZone.Left;
+                        target.Top = selector.SelectedZone.Top;
+                        target.Width = selector.SelectedZone.Width;
+                        target.Height = selector.SelectedZone.Height;
+                        target.AspectRatioKey = selector.SelectedZone.AspectRatioKey;
+                        target.AspectRatioValue = selector.SelectedZone.AspectRatioValue;
+                        target.ReferenceMonitorWidth = selector.SelectedZone.ReferenceMonitorWidth;
+                        target.ReferenceMonitorHeight = selector.SelectedZone.ReferenceMonitorHeight;
+                        target.ReferenceWorkLeft = selector.SelectedZone.ReferenceWorkLeft;
+                        target.ReferenceWorkTop = selector.SelectedZone.ReferenceWorkTop;
+                        target.ReferenceWorkWidth = selector.SelectedZone.ReferenceWorkWidth;
+                        target.ReferenceWorkHeight = selector.SelectedZone.ReferenceWorkHeight;
+                        target.SyncNormalizedFromPixels();
+                        _settings.Save();
 
-                    RefreshExclusionZonesList();
-                    if (_settings.AutoArrangeEnabled) ExecuteArrangeNow();
-                    else RefreshDesktopPreviewAndDiagnostics();
+                        RefreshExclusionZonesList();
+                        if (_settings.AutoArrangeEnabled) ExecuteArrangeNow();
+                        else RefreshDesktopPreviewAndDiagnostics();
 
-                    SetStatus(LocalizationService.F("MsgZoneUpdated", target.Name, target.Width, target.Height));
+                        SetStatus(LocalizationService.F("MsgZoneUpdated", target.Name, target.Width, target.Height));
+                    }
+                }
+                finally
+                {
+                    Show();
+                    Activate();
                 }
             }
-            finally
+            else
             {
-                Show();
-                Activate();
+                OpenRatioZoneEditor(GetZoneRatioKey(target, _selectedRatioKey), target);
             }
         }
 
@@ -1083,6 +1468,13 @@ namespace DesktopRightAlign
             if (env == null)
             {
                 try { env = _iconManager.GetEnvironmentInfo(); } catch { return; }
+            }
+
+            string currentRatio = env.AspectRatioKey ?? "16:9";
+            if (!string.IsNullOrEmpty(_selectedRatioKey) && !IsSameRatioKey(_selectedRatioKey, currentRatio))
+            {
+                OpenRatioZoneEditor(_selectedRatioKey, null);
+                return;
             }
 
             Hide();
@@ -1095,6 +1487,7 @@ namespace DesktopRightAlign
                     if (_settings.ExclusionZones == null) _settings.ExclusionZones = new List<ExclusionZone>();
                     _settings.ExclusionZones.Add(selector.SelectedZone);
                     _settings.ExclusionZonesEnabled = true;
+                    _selectedRatioKey = selector.SelectedZone.AspectRatioKey;
                     _settings.Save();
 
                     _isInitializing = true;
@@ -1115,9 +1508,86 @@ namespace DesktopRightAlign
             }
         }
 
+        private void BtnAddRatioZone_Click(object sender, RoutedEventArgs e)
+        {
+            string defaultRatio = !string.IsNullOrEmpty(_selectedRatioKey)
+                ? _selectedRatioKey
+                : (_cachedEnv != null ? _cachedEnv.AspectRatioKey : "16:9");
+            OpenRatioZoneEditor(defaultRatio, null);
+        }
+
+        private void OpenRatioZoneEditor(string ratioKey, ExclusionZone editingZone)
+        {
+            string nk;
+            double rv;
+            if (!AspectRatioHelper.TryParseKey(ratioKey, out nk, out rv))
+            {
+                nk = "16:9";
+                rv = 16.0 / 9.0;
+            }
+
+            int existingCount = _settings.ExclusionZones != null ? _settings.ExclusionZones.Count : 0;
+            ZoneEditorWindow editor = new ZoneEditorWindow(nk, rv, editingZone, existingCount);
+            editor.Owner = this;
+            if (editor.ShowDialog() == true && editor.ResultZone != null)
+            {
+                if (_settings.ExclusionZones == null) _settings.ExclusionZones = new List<ExclusionZone>();
+                if (editingZone != null)
+                {
+                    editingZone.AspectRatioKey = editor.ResultZone.AspectRatioKey;
+                    editingZone.AspectRatioValue = editor.ResultZone.AspectRatioValue;
+                    editingZone.ReferenceMonitorWidth = editor.ResultZone.ReferenceMonitorWidth;
+                    editingZone.ReferenceMonitorHeight = editor.ResultZone.ReferenceMonitorHeight;
+                    editingZone.ReferenceWorkLeft = editor.ResultZone.ReferenceWorkLeft;
+                    editingZone.ReferenceWorkTop = editor.ResultZone.ReferenceWorkTop;
+                    editingZone.ReferenceWorkWidth = editor.ResultZone.ReferenceWorkWidth;
+                    editingZone.ReferenceWorkHeight = editor.ResultZone.ReferenceWorkHeight;
+                    editingZone.Left = editor.ResultZone.Left;
+                    editingZone.Top = editor.ResultZone.Top;
+                    editingZone.Width = editor.ResultZone.Width;
+                    editingZone.Height = editor.ResultZone.Height;
+                    editingZone.NormLeft = editor.ResultZone.NormLeft;
+                    editingZone.NormTop = editor.ResultZone.NormTop;
+                    editingZone.NormWidth = editor.ResultZone.NormWidth;
+                    editingZone.NormHeight = editor.ResultZone.NormHeight;
+                    SetStatus(LocalizationService.F("MsgZoneUpdated", editingZone.Name, editingZone.Width, editingZone.Height));
+                }
+                else
+                {
+                    _settings.ExclusionZones.Add(editor.ResultZone);
+                    SetStatus(LocalizationService.F("MsgZoneAdded", editor.ResultZone.Name, editor.ResultZone.Width, editor.ResultZone.Height));
+                }
+
+                _settings.ExclusionZonesEnabled = true;
+                _selectedRatioKey = editor.ResultZone.AspectRatioKey;
+                _settings.Save();
+
+                _isInitializing = true;
+                ChkExclusionEnabled.IsChecked = true;
+                _isInitializing = false;
+
+                RefreshExclusionZonesList();
+                if (_settings.AutoArrangeEnabled) ExecuteArrangeNow();
+                else RefreshDesktopPreviewAndDiagnostics();
+            }
+        }
+
         private void BtnClearZones_Click(object sender, RoutedEventArgs e)
         {
-            if (_settings.ExclusionZones != null) _settings.ExclusionZones.Clear();
+            if (_settings.ExclusionZones != null)
+            {
+                string currentRatio = (_cachedEnv != null && !string.IsNullOrEmpty(_cachedEnv.AspectRatioKey))
+                    ? _cachedEnv.AspectRatioKey
+                    : "16:9";
+                string targetRatio = string.IsNullOrEmpty(_selectedRatioKey) ? currentRatio : _selectedRatioKey;
+                for (int i = _settings.ExclusionZones.Count - 1; i >= 0; i--)
+                {
+                    if (IsSameRatioKey(GetZoneRatioKey(_settings.ExclusionZones[i], currentRatio), targetRatio))
+                    {
+                        _settings.ExclusionZones.RemoveAt(i);
+                    }
+                }
+            }
             _settings.Save();
             RefreshExclusionZonesList();
             if (_settings.AutoArrangeEnabled) ExecuteArrangeNow();

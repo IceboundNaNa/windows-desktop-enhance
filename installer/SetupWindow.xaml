@@ -9,6 +9,8 @@
         WindowStyle="None"
         AllowsTransparency="True"
         ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         Background="Transparent">
 
     <WindowChrome.WindowChrome>

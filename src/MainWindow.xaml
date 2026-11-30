@@ -11,6 +11,8 @@
         WindowStyle="None"
         AllowsTransparency="True"
         ResizeMode="CanResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         Background="Transparent">
 
     <WindowChrome.WindowChrome>
@@ -315,7 +317,11 @@
                                                             <TextBlock x:Name="LblBtnDrawZoneFull" Text="框选避让" VerticalAlignment="Center"/>
                                                         </StackPanel>
                                                     </Button>
-                                                    <Button x:Name="BtnClearZones" Content="清空全部"
+                                                    <Button x:Name="BtnAddRatioZone" Content="+ 比例配置"
+                                                            Style="{StaticResource FluentButtonStyle}"
+                                                            Padding="10,5" FontSize="12" Margin="0,0,6,0"
+                                                            Click="BtnAddRatioZone_Click"/>
+                                                    <Button x:Name="BtnClearZones" Content="清空当前比例"
                                                             Style="{StaticResource FluentButtonStyle}"
                                                             Padding="10,5" FontSize="12" Margin="0,0,10,0"
                                                             Click="BtnClearZones_Click"/>
@@ -324,6 +330,25 @@
                                                               Click="LayoutSetting_Changed"/>
                                                 </StackPanel>
                                             </Grid>
+
+                                            <!-- Aspect Ratio Reminder Banner -->
+                                            <Border x:Name="ZoneRatioReminderBanner"
+                                                    Background="{DynamicResource AccentSubtleBrush}"
+                                                    CornerRadius="8"
+                                                    Padding="10,7"
+                                                    Margin="0,0,0,8">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                               Foreground="{DynamicResource OnSecondaryContainerBrush}"
+                                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock x:Name="LblZoneReminderText" Text="..." FontSize="11.5"
+                                                               Foreground="{DynamicResource OnSecondaryContainerBrush}"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Per-Ratio Selector Pills -->
+                                            <WrapPanel x:Name="RatioTabsPanel" Margin="0,0,0,8"/>
 
                                             <StackPanel x:Name="ExclusionZonesListPanel"/>
                                         </StackPanel>
@@ -482,6 +507,20 @@
                                             <TextBlock x:Name="LblAutoDisableSub" Text="防止 Windows 将图标强制拉回左侧" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="ChkAutoDisableNative" Grid.Column="1"
+                                                  Style="{StaticResource Win10ToggleSwitchStyle}"
+                                                  Click="LayoutSetting_Changed"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,4,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock x:Name="LblAdaptiveDpiTitle" Text="自适应 DPI 缩放" FontSize="13.5"/>
+                                            <TextBlock x:Name="LblAdaptiveDpiSub" Text="按显示器缩放比例自动换算边距、间距、避让区域与还原坐标" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAdaptiveDpi" Grid.Column="1"
                                                   Style="{StaticResource Win10ToggleSwitchStyle}"
                                                   Click="LayoutSetting_Changed"/>
                                     </Grid>
