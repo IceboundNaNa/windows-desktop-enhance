@@ -288,6 +288,12 @@ namespace DesktopRightAlign.Models
         [DataMember]
         public List<ExclusionZone> ExclusionZones { get; set; }
 
+        [DataMember]
+        public bool AutoCheckUpdates { get; set; }
+
+        [DataMember]
+        public bool AutoInstallUpdates { get; set; }
+
         public AppSettings()
         {
             AutoArrangeEnabled = false;
@@ -318,12 +324,16 @@ namespace DesktopRightAlign.Models
             LanguageCode = "auto";
             ExclusionZonesEnabled = true;
             ExclusionZones = new List<ExclusionZone>();
+            AutoCheckUpdates = true;
+            AutoInstallUpdates = false;
         }
 
         [OnDeserializing]
         private void OnDeserializing(StreamingContext context)
         {
             AdaptiveDpiScaling = true;
+            AutoCheckUpdates = true;
+            AutoInstallUpdates = false;
         }
 
         public static string SettingsDirectory

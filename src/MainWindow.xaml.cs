@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -23,6 +24,8 @@ namespace DesktopRightAlign
         private List<DesktopIconInfo> _cachedIcons = new List<DesktopIconInfo>();
         private DesktopEnvironmentInfo _cachedEnv;
         private string _selectedRatioKey;
+        private UpdateCheckResult _latestUpdate;
+        private bool _isUpdatingApp;
 
         public MainWindow(AppSettings settings, bool launchedMinimized)
         {
@@ -46,6 +49,15 @@ namespace DesktopRightAlign
             _trayService.SortModeSelected += OnTraySortModeSelected;
             _trayService.AllAlignSideSelected += OnTrayAllAlignSideSelected;
             _trayService.CategoryAlignChanged += OnTrayCategoryAlignChanged;
+            _trayService.CheckUpdateRequested += delegate
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ShowAndActivate();
+                    NavSystem.IsChecked = true;
+                    CheckForUpdates(true);
+                }));
+            };
             _trayService.ExitRequested += ExecuteExit;
 
             SourceInitialized += OnSourceInitialized;
@@ -82,6 +94,18 @@ namespace DesktopRightAlign
                     RunStartupPolicy();
                 };
                 startupTimer.Start();
+            }
+
+            if (_settings.AutoCheckUpdates)
+            {
+                DispatcherTimer updateTimer = new DispatcherTimer();
+                updateTimer.Interval = TimeSpan.FromSeconds(4);
+                updateTimer.Tick += delegate
+                {
+                    updateTimer.Stop();
+                    CheckForUpdates(false);
+                };
+                updateTimer.Start();
             }
         }
 
@@ -280,6 +304,26 @@ namespace DesktopRightAlign
             LblStartMinSub.Text = LocalizationService.T("StartMinSub");
             LblCloseToTrayTitle.Text = LocalizationService.T("CloseToTrayTitle");
             LblCloseToTraySub.Text = LocalizationService.T("CloseToTraySub");
+
+            LblUpdateCardTitle.Text = LocalizationService.T("UpdateCardTitle");
+            string edition = UpdateService.IsInstalledEdition()
+                ? LocalizationService.T("UpdateEditionInstalled")
+                : LocalizationService.T("UpdateEditionPortable");
+            LblUpdateCurrentVer.Text = LocalizationService.F("UpdateCurrentVer", UpdateService.GetCurrentVersionDisplay(), edition);
+            LblAutoCheckUpdatesTitle.Text = LocalizationService.T("UpdateAutoCheckTitle");
+            LblAutoCheckUpdatesSub.Text = LocalizationService.T("UpdateAutoCheckSub");
+            LblAutoInstallUpdatesTitle.Text = LocalizationService.T("UpdateAutoInstallTitle");
+            LblAutoInstallUpdatesSub.Text = LocalizationService.T("UpdateAutoInstallSub");
+            BtnCheckUpdate.Content = LocalizationService.T("BtnCheckUpdate");
+            BtnUpdateNowSettings.Content = LocalizationService.T("BtnUpdateNow");
+            BtnUpdateNowBanner.Content = LocalizationService.T("BtnUpdateNow");
+            BtnViewReleaseBanner.Content = LocalizationService.T("BtnViewRelease");
+            BtnDismissUpdateBanner.Content = LocalizationService.T("BtnDismissUpdate");
+            if (_latestUpdate != null && _latestUpdate.HasUpdate)
+            {
+                LblUpdateBannerText.Text = LocalizationService.F("UpdateFound", _latestUpdate.LatestVersion, _latestUpdate.CurrentVersion);
+            }
+
             LblDiagTitle.Text = LocalizationService.T("DiagTitle");
             BtnRefreshDiag.Content = LocalizationService.T("BtnRefresh");
 
@@ -352,6 +396,8 @@ namespace DesktopRightAlign
             ChkStartWithWindows.IsChecked = _settings.StartWithWindows;
             ChkStartMinimized.IsChecked = _settings.StartMinimizedToTray;
             ChkMinimizeOnClose.IsChecked = _settings.MinimizeToTrayOnClose;
+            ChkAutoCheckUpdates.IsChecked = _settings.AutoCheckUpdates;
+            ChkAutoInstallUpdates.IsChecked = _settings.AutoInstallUpdates;
 
             RadThemeSystem.IsChecked = _settings.ThemeMode == AppThemeMode.System;
             RadThemeDark.IsChecked = _settings.ThemeMode == AppThemeMode.Dark;
@@ -1620,10 +1666,163 @@ namespace DesktopRightAlign
             _settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
             _settings.StartMinimizedToTray = ChkStartMinimized.IsChecked == true;
             _settings.MinimizeToTrayOnClose = ChkMinimizeOnClose.IsChecked == true;
+            _settings.AutoCheckUpdates = ChkAutoCheckUpdates.IsChecked == true;
+            _settings.AutoInstallUpdates = ChkAutoInstallUpdates.IsChecked == true;
             _settings.Save();
 
             StartupService.SetEnabled(_settings.StartWithWindows);
             SetStatus(_settings.StartWithWindows ? LocalizationService.T("MsgStartupOn") : LocalizationService.T("MsgSettingsSaved"));
+        }
+
+        private void CheckForUpdates(bool userInitiated)
+        {
+            if (_isUpdatingApp) return;
+
+            if (userInitiated)
+            {
+                BtnCheckUpdate.IsEnabled = false;
+                LblUpdateStatusText.Text = LocalizationService.T("UpdateChecking");
+                LblUpdateStatusText.Visibility = Visibility.Visible;
+                SetStatus(LocalizationService.T("UpdateChecking"));
+            }
+
+            UpdateService.CheckForUpdateAsync(delegate(UpdateCheckResult result)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    BtnCheckUpdate.IsEnabled = true;
+
+                    if (result == null || !result.Success)
+                    {
+                        string err = result != null ? result.ErrorMessage : "Unknown error";
+                        if (userInitiated)
+                        {
+                            string msg = LocalizationService.F("UpdateFailed", err);
+                            LblUpdateStatusText.Text = msg;
+                            LblUpdateStatusText.Visibility = Visibility.Visible;
+                            SetStatus(msg);
+                        }
+                        return;
+                    }
+
+                    _latestUpdate = result;
+
+                    if (result.HasUpdate)
+                    {
+                        string foundText = LocalizationService.F("UpdateFound", result.LatestVersion, result.CurrentVersion);
+                        LblUpdateBannerText.Text = foundText;
+                        UpdateBanner.Visibility = Visibility.Visible;
+                        LblUpdateStatusText.Text = foundText;
+                        LblUpdateStatusText.Visibility = Visibility.Visible;
+                        BtnUpdateNowSettings.Visibility = Visibility.Visible;
+                        SetStatus(foundText);
+
+                        if (!userInitiated && _settings.AutoInstallUpdates && !string.IsNullOrEmpty(result.DownloadUrl))
+                        {
+                            StartDownloadAndApplyUpdate();
+                        }
+                    }
+                    else if (userInitiated)
+                    {
+                        string upToDate = LocalizationService.F("UpdateUpToDate", result.CurrentVersion);
+                        UpdateBanner.Visibility = Visibility.Collapsed;
+                        BtnUpdateNowSettings.Visibility = Visibility.Collapsed;
+                        LblUpdateStatusText.Text = upToDate;
+                        LblUpdateStatusText.Visibility = Visibility.Visible;
+                        SetStatus(upToDate);
+                    }
+                }));
+            });
+        }
+
+        private void StartDownloadAndApplyUpdate()
+        {
+            if (_isUpdatingApp || _latestUpdate == null || !_latestUpdate.HasUpdate) return;
+            _isUpdatingApp = true;
+
+            BtnUpdateNowBanner.IsEnabled = false;
+            BtnUpdateNowSettings.IsEnabled = false;
+            BtnCheckUpdate.IsEnabled = false;
+            BtnDismissUpdateBanner.IsEnabled = false;
+            UpdateBannerProgress.Value = 0;
+            UpdateBannerProgress.Visibility = Visibility.Visible;
+            UpdateBanner.Visibility = Visibility.Visible;
+
+            UpdateService.DownloadAndApplyUpdateAsync(
+                _latestUpdate,
+                delegate(int percent)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        UpdateBannerProgress.Value = percent;
+                        string msg = LocalizationService.F("UpdateDownloading", _latestUpdate.LatestVersion, percent);
+                        LblUpdateBannerText.Text = msg;
+                        LblUpdateStatusText.Text = msg;
+                        LblUpdateStatusText.Visibility = Visibility.Visible;
+                        SetStatus(msg);
+                    }));
+                },
+                delegate(string err)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _isUpdatingApp = false;
+                        BtnUpdateNowBanner.IsEnabled = true;
+                        BtnUpdateNowSettings.IsEnabled = true;
+                        BtnCheckUpdate.IsEnabled = true;
+                        BtnDismissUpdateBanner.IsEnabled = true;
+                        UpdateBannerProgress.Visibility = Visibility.Collapsed;
+                        string msg = LocalizationService.F("UpdateFailed", err);
+                        LblUpdateBannerText.Text = msg;
+                        LblUpdateStatusText.Text = msg;
+                        LblUpdateStatusText.Visibility = Visibility.Visible;
+                        SetStatus(msg);
+                    }));
+                },
+                delegate
+                {
+                    Dispatcher.Invoke(new Action(delegate
+                    {
+                        SetStatus(LocalizationService.T("UpdateApplying"));
+                        _isExiting = true;
+                        _watcherService.Dispose();
+                        _trayService.Dispose();
+                        Application.Current.Shutdown();
+                    }));
+                });
+        }
+
+        private void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            CheckForUpdates(true);
+        }
+
+        private void BtnUpdateNow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_latestUpdate == null || !_latestUpdate.HasUpdate)
+            {
+                CheckForUpdates(true);
+                return;
+            }
+            if (string.IsNullOrEmpty(_latestUpdate.DownloadUrl))
+            {
+                BtnViewRelease_Click(sender, e);
+                return;
+            }
+            StartDownloadAndApplyUpdate();
+        }
+
+        private void BtnViewRelease_Click(object sender, RoutedEventArgs e)
+        {
+            string url = (_latestUpdate != null && !string.IsNullOrEmpty(_latestUpdate.ReleasePageUrl))
+                ? _latestUpdate.ReleasePageUrl
+                : "https://github.com/IceboundNaNa/windows-desktop-enhance/releases";
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+
+        private void BtnDismissUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateBanner.Visibility = Visibility.Collapsed;
         }
 
         private void ThemeRadio_Checked(object sender, RoutedEventArgs e)

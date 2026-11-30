@@ -233,7 +233,26 @@ namespace DesktopRightAlign.Services
                 {"TraySave", "保存当前布局"},
                 {"TrayRestore", "还原已保存布局"},
                 {"TrayGuard", "系统重置时自动还原"},
-                {"TrayExit", "退出"}
+                {"TrayCheckUpdate", "检查更新"},
+                {"TrayExit", "退出"},
+                {"UpdateCardTitle", "软件更新"},
+                {"UpdateCurrentVer", "当前版本：v{0}（{1}）"},
+                {"UpdateEditionInstalled", "安装版"},
+                {"UpdateEditionPortable", "免安装版"},
+                {"UpdateAutoCheckTitle", "启动时自动检查更新"},
+                {"UpdateAutoCheckSub", "在后台检查 GitHub 最新版本并提醒"},
+                {"UpdateAutoInstallTitle", "发现新版本时自动下载并更新"},
+                {"UpdateAutoInstallSub", "自动下载新版程序并静默完成替换重启"},
+                {"BtnCheckUpdate", "检查更新"},
+                {"BtnUpdateNow", "立即更新"},
+                {"BtnViewRelease", "查看详情"},
+                {"BtnDismissUpdate", "忽略"},
+                {"UpdateChecking", "正在检查 GitHub 最新版本..."},
+                {"UpdateUpToDate", "当前已是最新版本（v{0}）"},
+                {"UpdateFound", "发现新版本 v{0}（当前 v{1}）"},
+                {"UpdateDownloading", "正在下载更新 v{0}... {1}%"},
+                {"UpdateApplying", "下载完成，正在更新并重启应用..."},
+                {"UpdateFailed", "检查/下载更新失败：{0}"}
             };
 
             all["zh-TW"] = new Dictionary<string, string>
@@ -384,7 +403,26 @@ namespace DesktopRightAlign.Services
                 {"TraySave", "儲存目前版面"},
                 {"TrayRestore", "還原已儲存版面"},
                 {"TrayGuard", "系統重設時自動還原"},
-                {"TrayExit", "結束"}
+                {"TrayCheckUpdate", "檢查更新"},
+                {"TrayExit", "結束"},
+                {"UpdateCardTitle", "軟體更新"},
+                {"UpdateCurrentVer", "目前版本：v{0}（{1}）"},
+                {"UpdateEditionInstalled", "安裝版"},
+                {"UpdateEditionPortable", "免安裝版"},
+                {"UpdateAutoCheckTitle", "啟動時自動檢查更新"},
+                {"UpdateAutoCheckSub", "在背景檢查 GitHub 最新版本並提醒"},
+                {"UpdateAutoInstallTitle", "發現新版本時自動下載並更新"},
+                {"UpdateAutoInstallSub", "自動下載新版程式並靜默完成替換重啟"},
+                {"BtnCheckUpdate", "檢查更新"},
+                {"BtnUpdateNow", "立即更新"},
+                {"BtnViewRelease", "查看詳情"},
+                {"BtnDismissUpdate", "忽略"},
+                {"UpdateChecking", "正在檢查 GitHub 最新版本..."},
+                {"UpdateUpToDate", "目前已是最新版本（v{0}）"},
+                {"UpdateFound", "發現新版本 v{0}（目前 v{1}）"},
+                {"UpdateDownloading", "正在下載更新 v{0}... {1}%"},
+                {"UpdateApplying", "下載完成，正在更新並重啟應用程式..."},
+                {"UpdateFailed", "檢查/下載更新失敗：{0}"}
             };
 
             all["en-US"] = new Dictionary<string, string>
@@ -535,7 +573,26 @@ namespace DesktopRightAlign.Services
                 {"TraySave", "Save Current Layout"},
                 {"TrayRestore", "Restore Saved Layout"},
                 {"TrayGuard", "Auto-Restore on Reset"},
-                {"TrayExit", "Exit"}
+                {"TrayCheckUpdate", "Check for Updates"},
+                {"TrayExit", "Exit"},
+                {"UpdateCardTitle", "Software Update"},
+                {"UpdateCurrentVer", "Current version: v{0} ({1})"},
+                {"UpdateEditionInstalled", "Installed"},
+                {"UpdateEditionPortable", "Portable"},
+                {"UpdateAutoCheckTitle", "Check for updates on startup"},
+                {"UpdateAutoCheckSub", "Checks GitHub Releases in the background"},
+                {"UpdateAutoInstallTitle", "Auto-download & install updates"},
+                {"UpdateAutoInstallSub", "Automatically downloads and restarts into the latest version"},
+                {"BtnCheckUpdate", "Check Now"},
+                {"BtnUpdateNow", "Update Now"},
+                {"BtnViewRelease", "Details"},
+                {"BtnDismissUpdate", "Dismiss"},
+                {"UpdateChecking", "Checking GitHub for updates..."},
+                {"UpdateUpToDate", "You're up to date (v{0})"},
+                {"UpdateFound", "New version v{0} available (current v{1})"},
+                {"UpdateDownloading", "Downloading v{0}... {1}%"},
+                {"UpdateApplying", "Download complete. Applying update and restarting..."},
+                {"UpdateFailed", "Update failed: {0}"}
             };
 
             all["ja-JP"] = new Dictionary<string, string>
@@ -686,7 +743,26 @@ namespace DesktopRightAlign.Services
                 {"TraySave", "現在の配置を保存"},
                 {"TrayRestore", "保存した配置を復元"},
                 {"TrayGuard", "リセット時に自動復元"},
-                {"TrayExit", "終了"}
+                {"TrayCheckUpdate", "アップデートを確認"},
+                {"TrayExit", "終了"},
+                {"UpdateCardTitle", "ソフトウェア更新"},
+                {"UpdateCurrentVer", "現在のバージョン：v{0}（{1}）"},
+                {"UpdateEditionInstalled", "インストール版"},
+                {"UpdateEditionPortable", "ポータブル版"},
+                {"UpdateAutoCheckTitle", "起動時に自動で確認"},
+                {"UpdateAutoCheckSub", "バックグラウンドで GitHub の最新リリースを確認します"},
+                {"UpdateAutoInstallTitle", "新しいバージョンを自動でダウンロード・更新"},
+                {"UpdateAutoInstallSub", "最新版を自動取得してシームレスに再起動します"},
+                {"BtnCheckUpdate", "今すぐ確認"},
+                {"BtnUpdateNow", "今すぐ更新"},
+                {"BtnViewRelease", "詳細"},
+                {"BtnDismissUpdate", "閉じる"},
+                {"UpdateChecking", "GitHub でアップデートを確認中..."},
+                {"UpdateUpToDate", "最新バージョンです（v{0}）"},
+                {"UpdateFound", "新しいバージョン v{0} が利用可能です（現在 v{1}）"},
+                {"UpdateDownloading", "v{0} をダウンロード中... {1}%"},
+                {"UpdateApplying", "ダウンロード完了。更新を適用して再起動します..."},
+                {"UpdateFailed", "更新エラー：{0}"}
             };
 
             all["ko-KR"] = new Dictionary<string, string>
@@ -837,7 +913,26 @@ namespace DesktopRightAlign.Services
                 {"TraySave", "현재 배치 저장"},
                 {"TrayRestore", "저장된 배치 복원"},
                 {"TrayGuard", "초기화 시 자동 복원"},
-                {"TrayExit", "종료"}
+                {"TrayCheckUpdate", "업데이트 확인"},
+                {"TrayExit", "종료"},
+                {"UpdateCardTitle", "소프트웨어 업데이트"},
+                {"UpdateCurrentVer", "현재 버전: v{0} ({1})"},
+                {"UpdateEditionInstalled", "설치 버전"},
+                {"UpdateEditionPortable", "포터블 버전"},
+                {"UpdateAutoCheckTitle", "시작 시 자동 업데이트 확인"},
+                {"UpdateAutoCheckSub", "백그라운드에서 GitHub 최신 릴리스를 확인합니다"},
+                {"UpdateAutoInstallTitle", "새 버전 자동 다운로드 및 설치"},
+                {"UpdateAutoInstallSub", "최신 버전을 자동으로 받아 교체 후 다시 시작합니다"},
+                {"BtnCheckUpdate", "업데이트 확인"},
+                {"BtnUpdateNow", "지금 업데이트"},
+                {"BtnViewRelease", "정보"},
+                {"BtnDismissUpdate", "닫기"},
+                {"UpdateChecking", "GitHub에서 업데이트 확인 중..."},
+                {"UpdateUpToDate", "최신 버전입니다 (v{0})"},
+                {"UpdateFound", "새 버전 v{0} 사용 가능 (현재 v{1})"},
+                {"UpdateDownloading", "v{0} 다운로드 중... {1}%"},
+                {"UpdateApplying", "다운로드 완료. 업데이트 적용 및 재시작 중..."},
+                {"UpdateFailed", "업데이트 실패: {0}"}
             };
 
             return all;

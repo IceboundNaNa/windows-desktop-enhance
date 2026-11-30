@@ -26,6 +26,7 @@ namespace DesktopRightAlign.Services
         private readonly ToolStripMenuItem _sysLeftItem;
         private readonly ToolStripMenuItem _dirLeftItem;
         private readonly ToolStripMenuItem _fileLeftItem;
+        private readonly ToolStripMenuItem _checkUpdateItem;
         private readonly ToolStripMenuItem _exitItem;
         private readonly Icon _appIcon;
 
@@ -38,6 +39,7 @@ namespace DesktopRightAlign.Services
         public event Action<DesktopSortMode> SortModeSelected;
         public event Action<DesktopAlignSide> AllAlignSideSelected;
         public event Action<bool, bool, bool> CategoryAlignChanged;
+        public event Action CheckUpdateRequested;
         public event Action ExitRequested;
 
         public TrayIconService()
@@ -108,6 +110,9 @@ namespace DesktopRightAlign.Services
                 _fileLeftItem
             });
 
+            _checkUpdateItem = new ToolStripMenuItem();
+            _checkUpdateItem.Click += delegate { Raise(CheckUpdateRequested); };
+
             _exitItem = new ToolStripMenuItem();
             _exitItem.Click += delegate { Raise(ExitRequested); };
 
@@ -122,6 +127,7 @@ namespace DesktopRightAlign.Services
             menu.Items.Add(_restoreLayoutItem);
             menu.Items.Add(_layoutGuardItem);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_checkUpdateItem);
             menu.Items.Add(_exitItem);
 
             _notifyIcon = new NotifyIcon();
@@ -176,6 +182,7 @@ namespace DesktopRightAlign.Services
             _saveLayoutItem.Text = LocalizationService.T("TraySave");
             _restoreLayoutItem.Text = LocalizationService.T("TrayRestore");
             _layoutGuardItem.Text = LocalizationService.T("TrayGuard");
+            _checkUpdateItem.Text = LocalizationService.T("TrayCheckUpdate");
             _exitItem.Text = LocalizationService.T("TrayExit");
         }
 

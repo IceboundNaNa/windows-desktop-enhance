@@ -106,6 +106,44 @@
 
                 <!-- Right Page Container -->
                 <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24,18,22,18">
+                    <StackPanel>
+                        <!-- Global Update Notification Banner (collapsed until an update is found) -->
+                        <Border x:Name="UpdateBanner"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource AccentSubtleBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="0.8"
+                                CornerRadius="12"
+                                Padding="14,10"
+                                Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                                   Foreground="{DynamicResource OnSecondaryContainerBrush}"
+                                                   VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                        <TextBlock x:Name="LblUpdateBannerText" Text="发现新版本" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource OnSecondaryContainerBrush}"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnUpdateNowBanner" Content="立即更新" Style="{StaticResource FluentAccentButtonStyle}"
+                                                Padding="12,5" FontSize="12" Margin="0,0,6,0" Click="BtnUpdateNow_Click"/>
+                                        <Button x:Name="BtnViewReleaseBanner" Content="查看详情" Style="{StaticResource FluentButtonStyle}"
+                                                Padding="10,5" FontSize="12" Margin="0,0,6,0" Click="BtnViewRelease_Click"/>
+                                        <Button x:Name="BtnDismissUpdateBanner" Content="忽略" Style="{StaticResource FluentButtonStyle}"
+                                                Padding="10,5" FontSize="12" Click="BtnDismissUpdate_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <ProgressBar x:Name="UpdateBannerProgress" Visibility="Collapsed" Height="4" Minimum="0" Maximum="100"
+                                             Margin="0,8,0,0" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ControlBgBrush}"/>
+                            </StackPanel>
+                        </Border>
+
                     <Grid>
                         <!-- PAGE 1: OVERVIEW -->
                         <StackPanel x:Name="PageOverview" Visibility="Visible">
@@ -672,6 +710,60 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Software Update Card -->
+                            <Border Style="{StaticResource FluentCardStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock x:Name="LblUpdateCardTitle" Text="软件更新" FontSize="14.5" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="LblUpdateCurrentVer" Text="当前版本：v1.3.0" FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="BtnUpdateNowSettings" Content="立即更新" Style="{StaticResource FluentAccentButtonStyle}"
+                                                    Padding="12,6" FontSize="12" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnUpdateNow_Click"/>
+                                            <Button x:Name="BtnCheckUpdate" Content="检查更新" Style="{StaticResource FluentButtonStyle}"
+                                                    Padding="12,6" FontSize="12" Click="BtnCheckUpdate_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="LblUpdateStatusText" Text="" FontSize="12"
+                                               Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,10" Visibility="Collapsed" TextWrapping="Wrap"/>
+
+                                    <Grid Margin="0,2,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock x:Name="LblAutoCheckUpdatesTitle" Text="启动时自动检查更新" FontSize="13.5"/>
+                                            <TextBlock x:Name="LblAutoCheckUpdatesSub" Text="在后台检查 GitHub 最新版本并提醒" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAutoCheckUpdates" Grid.Column="1"
+                                                  Style="{StaticResource Win10ToggleSwitchStyle}"
+                                                  Click="SystemSetting_Changed"/>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock x:Name="LblAutoInstallUpdatesTitle" Text="发现新版本时自动下载并更新" FontSize="13.5"/>
+                                            <TextBlock x:Name="LblAutoInstallUpdatesSub" Text="自动下载新版程序并静默完成替换重启" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAutoInstallUpdates" Grid.Column="1"
+                                                  Style="{StaticResource Win10ToggleSwitchStyle}"
+                                                  Click="SystemSetting_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Diagnostics Card -->
                             <Border Style="{StaticResource FluentCardStyle}" Margin="0">
                                 <StackPanel>
@@ -699,6 +791,7 @@
                             </Border>
                         </StackPanel>
                     </Grid>
+                    </StackPanel>
                 </ScrollViewer>
             </Grid>
 

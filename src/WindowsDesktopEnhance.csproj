@@ -93,6 +93,7 @@
     <Compile Include="Services\DesktopWatcherService.cs" />
     <Compile Include="Services\TrayIconService.cs" />
     <Compile Include="Services\LocalizationService.cs" />
+    <Compile Include="Services\UpdateService.cs" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
