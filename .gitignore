@@ -15,6 +15,9 @@ bin/
 # IDE & user files
 .vs/
 .vscode/
+.idea/
+.codex/
+*.DotSettings.user
 *.user
 *.suo
 *.pdb
